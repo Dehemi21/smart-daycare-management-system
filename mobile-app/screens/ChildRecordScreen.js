@@ -31,24 +31,21 @@ const emptyForm = {
 
 export default function ChildRecordScreen({ navigation, route }) {
     const token = route.params?.token;
+    const role = route.params?.role || (route.params?.admin ? "admin" : "teacher");
+    const isAdmin = role === "admin";
 
     const [form, setForm] = useState(emptyForm);
     const [children, setChildren] = useState([]);
-
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [deletingId, setDeletingId] = useState(null);
-
     const [selectedChild, setSelectedChild] = useState(null);
     const [editForm, setEditForm] = useState(emptyForm);
     const [isEditing, setIsEditing] = useState(false);
     const [updating, setUpdating] = useState(false);
-
-    // SEARCH AND FILTER
     const [searchText, setSearchText] = useState("");
     const [selectedClassroom, setSelectedClassroom] = useState("All");
 
-    // GET AVAILABLE CLASSROOMS
     const classrooms = [
         ...new Set(
             children
@@ -57,7 +54,6 @@ export default function ChildRecordScreen({ navigation, route }) {
         )
     ].sort();
 
-    // FILTER CHILDREN
     const filteredChildren = children.filter(child => {
         const search = searchText.trim().toLowerCase();
 
@@ -73,23 +69,16 @@ export default function ChildRecordScreen({ navigation, route }) {
     });
 
     const updateForm = (field, value) => {
-        setForm(previous => ({
-            ...previous,
-            [field]: value
-        }));
+        setForm(previous => ({ ...previous, [field]: value }));
     };
 
     const updateEditForm = (field, value) => {
-        setEditForm(previous => ({
-            ...previous,
-            [field]: value
-        }));
+        setEditForm(previous => ({ ...previous, [field]: value }));
     };
 
-    // LOAD CHILDREN
     const loadChildren = async () => {
         if (!token) {
-            Alert.alert("Authentication Error", "Please login again as Admin.");
+            Alert.alert("Authentication Error", "Please login again.");
             return;
         }
 
@@ -122,7 +111,6 @@ export default function ChildRecordScreen({ navigation, route }) {
         loadChildren();
     }, []);
 
-    // VALIDATE FORM
     const validateForm = (data) => {
         const requiredFields = [
             data.childName,
@@ -178,8 +166,8 @@ export default function ChildRecordScreen({ navigation, route }) {
         return true;
     };
 
-    // REGISTER CHILD
     const handleSave = async () => {
+        if (!isAdmin) return;
         if (!validateForm(form)) return;
 
         try {
@@ -217,7 +205,6 @@ export default function ChildRecordScreen({ navigation, route }) {
 
             setForm(emptyForm);
             await loadChildren();
-
         } catch (error) {
             console.error("Register error:", error);
             Alert.alert("Connection Error", "Could not connect to backend.");
@@ -226,7 +213,6 @@ export default function ChildRecordScreen({ navigation, route }) {
         }
     };
 
-    // OPEN CHILD DETAILS
     const openChildDetails = (child) => {
         setSelectedChild(child);
 
@@ -248,8 +234,8 @@ export default function ChildRecordScreen({ navigation, route }) {
         setIsEditing(false);
     };
 
-    // SAVE UPDATED DETAILS
     const handleUpdate = async () => {
+        if (!isAdmin) return;
         if (!validateForm(editForm)) return;
 
         try {
@@ -302,9 +288,7 @@ export default function ChildRecordScreen({ navigation, route }) {
 
             setSelectedChild(updatedChild);
             setIsEditing(false);
-
             Alert.alert("Success", "Child details updated successfully!");
-
         } catch (error) {
             console.error("Update error:", error);
             Alert.alert("Connection Error", "Could not connect to backend.");
@@ -313,16 +297,14 @@ export default function ChildRecordScreen({ navigation, route }) {
         }
     };
 
-    // DELETE CHILD
     const handleDelete = (child) => {
+        if (!isAdmin) return;
+
         Alert.alert(
             "Delete Child Registration",
             `Are you sure you want to remove ${child.childName}'s registration?`,
             [
-                {
-                    text: "Cancel",
-                    style: "cancel"
-                },
+                { text: "Cancel", style: "cancel" },
                 {
                     text: "Delete",
                     style: "destructive",
@@ -356,7 +338,6 @@ export default function ChildRecordScreen({ navigation, route }) {
                             }
 
                             Alert.alert("Deleted", "Child registration removed successfully.");
-
                         } catch (error) {
                             console.error("Delete error:", error);
                             Alert.alert("Connection Error", "Could not connect to backend.");
@@ -369,15 +350,11 @@ export default function ChildRecordScreen({ navigation, route }) {
         );
     };
 
-    // REUSABLE INPUT FIELD
     const renderInput = (label, field, value, onChange, options = {}) => (
         <View>
             <Text style={styles.label}>{label}</Text>
             <TextInput
-                style={[
-                    styles.input,
-                    options.multiline && styles.addressInput
-                ]}
+                style={[styles.input, options.multiline && styles.addressInput]}
                 placeholder={options.placeholder || `Enter ${label.toLowerCase()}`}
                 value={value}
                 onChangeText={onChange}
@@ -390,7 +367,6 @@ export default function ChildRecordScreen({ navigation, route }) {
         </View>
     );
 
-    // GENDER SELECTOR
     const renderGender = (value, onChange) => (
         <View>
             <Text style={styles.label}>Gender</Text>
@@ -416,7 +392,6 @@ export default function ChildRecordScreen({ navigation, route }) {
         </View>
     );
 
-    // CHILD DETAILS FORM
     const renderChildForm = (data, change) => (
         <>
             <Text style={styles.sectionTitle}>Child Details</Text>
@@ -475,7 +450,6 @@ export default function ChildRecordScreen({ navigation, route }) {
         </>
     );
 
-    // DISPLAY DETAIL ROW
     const detailRow = (label, value) => (
         <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>{label}</Text>
@@ -488,27 +462,29 @@ export default function ChildRecordScreen({ navigation, route }) {
             <ScrollView contentContainerStyle={styles.content}>
                 <View style={styles.header}>
                     <Text style={styles.headerTitle}>Smart Daycare</Text>
-                    <Text style={styles.headerSubtitle}>Child & Family Registration</Text>
+                    <Text style={styles.headerSubtitle}>
+                        {isAdmin ? "Child & Family Registration" : "Child Records - View Only"}
+                    </Text>
                 </View>
 
-                {/* REGISTRATION FORM */}
-                <View style={styles.card}>
-                    {renderChildForm(form, updateForm)}
+                {isAdmin && (
+                    <View style={styles.card}>
+                        {renderChildForm(form, updateForm)}
 
-                    <TouchableOpacity
-                        style={[styles.saveButton, saving && styles.disabledButton]}
-                        onPress={handleSave}
-                        disabled={saving}
-                    >
-                        {saving ? (
-                            <ActivityIndicator color="#FFFFFF" />
-                        ) : (
-                            <Text style={styles.buttonText}>Register Child</Text>
-                        )}
-                    </TouchableOpacity>
-                </View>
+                        <TouchableOpacity
+                            style={[styles.saveButton, saving && styles.disabledButton]}
+                            onPress={handleSave}
+                            disabled={saving}
+                        >
+                            {saving ? (
+                                <ActivityIndicator color="#FFFFFF" />
+                            ) : (
+                                <Text style={styles.buttonText}>Register Child</Text>
+                            )}
+                        </TouchableOpacity>
+                    </View>
+                )}
 
-                {/* REGISTERED CHILDREN */}
                 <View style={styles.listCard}>
                     <Text style={styles.listTitle}>Registered Children</Text>
 
@@ -516,7 +492,6 @@ export default function ChildRecordScreen({ navigation, route }) {
                         Search by child name or Child ID and filter by classroom.
                     </Text>
 
-                    {/* SEARCH BAR */}
                     <TextInput
                         style={styles.searchInput}
                         placeholder="Search child name or Child ID..."
@@ -525,7 +500,6 @@ export default function ChildRecordScreen({ navigation, route }) {
                         autoCapitalize="none"
                     />
 
-                    {/* CLASSROOM FILTER */}
                     <Text style={styles.filterTitle}>Filter by Classroom</Text>
 
                     <ScrollView
@@ -574,9 +548,7 @@ export default function ChildRecordScreen({ navigation, route }) {
                     {loading ? (
                         <ActivityIndicator size="large" color="#2878B5" />
                     ) : children.length === 0 ? (
-                        <Text style={styles.emptyText}>
-                            No children registered yet.
-                        </Text>
+                        <Text style={styles.emptyText}>No children registered yet.</Text>
                     ) : filteredChildren.length === 0 ? (
                         <Text style={styles.emptyText}>
                             No children found. Try another search or classroom.
@@ -588,39 +560,36 @@ export default function ChildRecordScreen({ navigation, route }) {
                                     activeOpacity={0.75}
                                     onPress={() => openChildDetails(child)}
                                 >
-                                    <Text style={styles.childName}>
-                                        {child.childName}
-                                    </Text>
-
+                                    <Text style={styles.childName}>{child.childName}</Text>
                                     <Text style={styles.childDetails}>
                                         Child ID: {child.childId}
                                     </Text>
-
                                     <Text style={styles.childDetails}>
                                         Classroom: {child.classroom}
                                     </Text>
-
                                     <Text style={styles.viewText}>
                                         Tap to View Full Details →
                                     </Text>
                                 </TouchableOpacity>
 
-                                <TouchableOpacity
-                                    style={[
-                                        styles.deleteButton,
-                                        deletingId === child.childId && styles.disabledButton
-                                    ]}
-                                    onPress={() => handleDelete(child)}
-                                    disabled={deletingId !== null}
-                                >
-                                    {deletingId === child.childId ? (
-                                        <ActivityIndicator color="#FFFFFF" />
-                                    ) : (
-                                        <Text style={styles.deleteButtonText}>
-                                            Delete Registration
-                                        </Text>
-                                    )}
-                                </TouchableOpacity>
+                                {isAdmin && (
+                                    <TouchableOpacity
+                                        style={[
+                                            styles.deleteButton,
+                                            deletingId === child.childId && styles.disabledButton
+                                        ]}
+                                        onPress={() => handleDelete(child)}
+                                        disabled={deletingId !== null}
+                                    >
+                                        {deletingId === child.childId ? (
+                                            <ActivityIndicator color="#FFFFFF" />
+                                        ) : (
+                                            <Text style={styles.deleteButtonText}>
+                                                Delete Registration
+                                            </Text>
+                                        )}
+                                    </TouchableOpacity>
+                                )}
                             </View>
                         ))
                     )}
@@ -641,7 +610,6 @@ export default function ChildRecordScreen({ navigation, route }) {
                 </TouchableOpacity>
             </ScrollView>
 
-            {/* CHILD DETAILS MODAL */}
             <Modal
                 visible={selectedChild !== null}
                 animationType="slide"
@@ -676,7 +644,7 @@ export default function ChildRecordScreen({ navigation, route }) {
                                     </Text>
                                 </View>
 
-                                {isEditing ? (
+                                {isEditing && isAdmin ? (
                                     <>
                                         {renderChildForm(editForm, updateEditForm)}
 
@@ -688,9 +656,7 @@ export default function ChildRecordScreen({ navigation, route }) {
                                             {updating ? (
                                                 <ActivityIndicator color="#FFFFFF" />
                                             ) : (
-                                                <Text style={styles.buttonText}>
-                                                    Save Changes
-                                                </Text>
+                                                <Text style={styles.buttonText}>Save Changes</Text>
                                             )}
                                         </TouchableOpacity>
 
@@ -701,63 +667,51 @@ export default function ChildRecordScreen({ navigation, route }) {
                                                 openChildDetails(selectedChild);
                                             }}
                                         >
-                                            <Text style={styles.cancelText}>
-                                                Cancel Editing
-                                            </Text>
+                                            <Text style={styles.cancelText}>Cancel Editing</Text>
                                         </TouchableOpacity>
                                     </>
                                 ) : (
                                     <>
-                                        <Text style={styles.sectionTitle}>
-                                            Child Details
-                                        </Text>
-
+                                        <Text style={styles.sectionTitle}>Child Details</Text>
                                         {detailRow("Child Name", selectedChild.childName)}
                                         {detailRow("Date of Birth", selectedChild.dateOfBirth)}
                                         {detailRow("Gender", selectedChild.gender)}
                                         {detailRow("Classroom", selectedChild.classroom)}
 
-                                        <Text style={styles.sectionTitle}>
-                                            Mother's Details
-                                        </Text>
-
+                                        <Text style={styles.sectionTitle}>Mother's Details</Text>
                                         {detailRow("Mother's Name", selectedChild.motherName)}
                                         {detailRow("Mother's Phone", selectedChild.motherPhone)}
                                         {detailRow("Mother's NIC", selectedChild.motherNic)}
 
-                                        <Text style={styles.sectionTitle}>
-                                            Father's Details
-                                        </Text>
-
+                                        <Text style={styles.sectionTitle}>Father's Details</Text>
                                         {detailRow("Father's Name", selectedChild.fatherName)}
                                         {detailRow("Father's Phone", selectedChild.fatherPhone)}
                                         {detailRow("Father's NIC", selectedChild.fatherNic)}
 
-                                        <Text style={styles.sectionTitle}>
-                                            Other Details
-                                        </Text>
-
+                                        <Text style={styles.sectionTitle}>Other Details</Text>
                                         {detailRow("Home Address", selectedChild.address)}
                                         {detailRow("Parent Email", selectedChild.parentEmail)}
                                         {detailRow("Registered Date", selectedChild.createdAt)}
 
-                                        <TouchableOpacity
-                                            style={styles.editButton}
-                                            onPress={() => setIsEditing(true)}
-                                        >
-                                            <Text style={styles.buttonText}>
-                                                Edit Details
-                                            </Text>
-                                        </TouchableOpacity>
+                                        {isAdmin && (
+                                            <>
+                                                <TouchableOpacity
+                                                    style={styles.editButton}
+                                                    onPress={() => setIsEditing(true)}
+                                                >
+                                                    <Text style={styles.buttonText}>Edit Details</Text>
+                                                </TouchableOpacity>
 
-                                        <TouchableOpacity
-                                            style={styles.modalDeleteButton}
-                                            onPress={() => handleDelete(selectedChild)}
-                                        >
-                                            <Text style={styles.deleteButtonText}>
-                                                Delete Registration
-                                            </Text>
-                                        </TouchableOpacity>
+                                                <TouchableOpacity
+                                                    style={styles.modalDeleteButton}
+                                                    onPress={() => handleDelete(selectedChild)}
+                                                >
+                                                    <Text style={styles.deleteButtonText}>
+                                                        Delete Registration
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            </>
+                                        )}
                                     </>
                                 )}
                             </>
@@ -770,29 +724,16 @@ export default function ChildRecordScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: "#F1F6FC"
-    },
-    content: {
-        paddingBottom: 30
-    },
+    container: { flex: 1, backgroundColor: "#F1F6FC" },
+    content: { paddingBottom: 30 },
     header: {
         backgroundColor: "#2878B5",
         padding: 25,
         paddingTop: 55,
         paddingBottom: 30
     },
-    headerTitle: {
-        color: "#FFFFFF",
-        fontSize: 25,
-        fontWeight: "bold"
-    },
-    headerSubtitle: {
-        color: "#E0F2FE",
-        marginTop: 8,
-        fontSize: 15
-    },
+    headerTitle: { color: "#FFFFFF", fontSize: 25, fontWeight: "bold" },
+    headerSubtitle: { color: "#E0F2FE", marginTop: 8, fontSize: 15 },
     card: {
         backgroundColor: "#FFFFFF",
         margin: 20,
@@ -810,12 +751,7 @@ const styles = StyleSheet.create({
         borderBottomColor: "#E2E8F0",
         paddingBottom: 10
     },
-    label: {
-        fontSize: 14,
-        fontWeight: "600",
-        color: "#334155",
-        marginBottom: 8
-    },
+    label: { fontSize: 14, fontWeight: "600", color: "#334155", marginBottom: 8 },
     input: {
         borderWidth: 1,
         borderColor: "#CBD5E1",
@@ -825,15 +761,8 @@ const styles = StyleSheet.create({
         fontSize: 15,
         color: "#1E293B"
     },
-    addressInput: {
-        height: 90,
-        textAlignVertical: "top"
-    },
-    genderContainer: {
-        flexDirection: "row",
-        gap: 10,
-        marginBottom: 20
-    },
+    addressInput: { height: 90, textAlignVertical: "top" },
+    genderContainer: { flexDirection: "row", gap: 10, marginBottom: 20 },
     genderButton: {
         flex: 1,
         borderWidth: 1,
@@ -842,17 +771,9 @@ const styles = StyleSheet.create({
         borderRadius: 9,
         alignItems: "center"
     },
-    selectedGender: {
-        backgroundColor: "#2878B5",
-        borderColor: "#2878B5"
-    },
-    genderText: {
-        color: "#334155",
-        fontWeight: "600"
-    },
-    selectedGenderText: {
-        color: "#FFFFFF"
-    },
+    selectedGender: { backgroundColor: "#2878B5", borderColor: "#2878B5" },
+    genderText: { color: "#334155", fontWeight: "600" },
+    selectedGenderText: { color: "#FFFFFF" },
     saveButton: {
         backgroundColor: "#2878B5",
         padding: 15,
@@ -860,14 +781,8 @@ const styles = StyleSheet.create({
         alignItems: "center",
         marginTop: 15
     },
-    disabledButton: {
-        opacity: 0.6
-    },
-    buttonText: {
-        color: "#FFFFFF",
-        fontSize: 16,
-        fontWeight: "bold"
-    },
+    disabledButton: { opacity: 0.6 },
+    buttonText: { color: "#FFFFFF", fontSize: 16, fontWeight: "bold" },
     listCard: {
         backgroundColor: "#FFFFFF",
         marginHorizontal: 20,
@@ -875,17 +790,8 @@ const styles = StyleSheet.create({
         borderRadius: 15,
         elevation: 3
     },
-    listTitle: {
-        fontSize: 21,
-        fontWeight: "bold",
-        color: "#1E293B",
-        marginBottom: 8
-    },
-    hintText: {
-        fontSize: 13,
-        color: "#64748B",
-        marginBottom: 15
-    },
+    listTitle: { fontSize: 21, fontWeight: "bold", color: "#1E293B", marginBottom: 8 },
+    hintText: { fontSize: 13, color: "#64748B", marginBottom: 15 },
     searchInput: {
         borderWidth: 1,
         borderColor: "#CBD5E1",
@@ -895,15 +801,8 @@ const styles = StyleSheet.create({
         color: "#1E293B",
         marginBottom: 15
     },
-    filterTitle: {
-        fontSize: 14,
-        fontWeight: "bold",
-        color: "#334155",
-        marginBottom: 10
-    },
-    filterScroll: {
-        marginBottom: 12
-    },
+    filterTitle: { fontSize: 14, fontWeight: "bold", color: "#334155", marginBottom: 10 },
+    filterScroll: { marginBottom: 12 },
     filterButton: {
         borderWidth: 1,
         borderColor: "#2878B5",
@@ -912,50 +811,20 @@ const styles = StyleSheet.create({
         borderRadius: 20,
         marginRight: 8
     },
-    activeFilterButton: {
-        backgroundColor: "#2878B5"
-    },
-    filterButtonText: {
-        color: "#2878B5",
-        fontSize: 13,
-        fontWeight: "600"
-    },
-    activeFilterText: {
-        color: "#FFFFFF"
-    },
-    resultCount: {
-        color: "#64748B",
-        fontSize: 13,
-        marginBottom: 12
-    },
-    emptyText: {
-        color: "#64748B",
-        textAlign: "center",
-        padding: 15
-    },
+    activeFilterButton: { backgroundColor: "#2878B5" },
+    filterButtonText: { color: "#2878B5", fontSize: 13, fontWeight: "600" },
+    activeFilterText: { color: "#FFFFFF" },
+    resultCount: { color: "#64748B", fontSize: 13, marginBottom: 12 },
+    emptyText: { color: "#64748B", textAlign: "center", padding: 15 },
     childItem: {
         backgroundColor: "#F1F6FC",
         padding: 15,
         borderRadius: 10,
         marginBottom: 12
     },
-    childName: {
-        fontSize: 17,
-        fontWeight: "bold",
-        color: "#173B68",
-        marginBottom: 7
-    },
-    childDetails: {
-        fontSize: 13,
-        color: "#64748B",
-        marginTop: 4
-    },
-    viewText: {
-        color: "#2878B5",
-        fontWeight: "bold",
-        fontSize: 13,
-        marginTop: 12
-    },
+    childName: { fontSize: 17, fontWeight: "bold", color: "#173B68", marginBottom: 7 },
+    childDetails: { fontSize: 13, color: "#64748B", marginTop: 4 },
+    viewText: { color: "#2878B5", fontWeight: "bold", fontSize: 13, marginTop: 12 },
     deleteButton: {
         backgroundColor: "#DC2626",
         padding: 12,
@@ -963,11 +832,7 @@ const styles = StyleSheet.create({
         alignItems: "center",
         marginTop: 15
     },
-    deleteButtonText: {
-        color: "#FFFFFF",
-        fontWeight: "bold",
-        fontSize: 14
-    },
+    deleteButtonText: { color: "#FFFFFF", fontWeight: "bold", fontSize: 14 },
     refreshButton: {
         borderWidth: 1,
         borderColor: "#2878B5",
@@ -976,23 +841,10 @@ const styles = StyleSheet.create({
         alignItems: "center",
         marginTop: 10
     },
-    refreshText: {
-        color: "#2878B5",
-        fontWeight: "bold"
-    },
-    backButton: {
-        padding: 15,
-        alignItems: "center",
-        marginTop: 10
-    },
-    backButtonText: {
-        color: "#2878B5",
-        fontWeight: "bold"
-    },
-    modalContainer: {
-        flex: 1,
-        backgroundColor: "#F1F6FC"
-    },
+    refreshText: { color: "#2878B5", fontWeight: "bold" },
+    backButton: { padding: 15, alignItems: "center", marginTop: 10 },
+    backButtonText: { color: "#2878B5", fontWeight: "bold" },
+    modalContainer: { flex: 1, backgroundColor: "#F1F6FC" },
     modalHeader: {
         backgroundColor: "#2878B5",
         padding: 20,
@@ -1001,20 +853,9 @@ const styles = StyleSheet.create({
         justifyContent: "space-between",
         alignItems: "center"
     },
-    modalTitle: {
-        color: "#FFFFFF",
-        fontSize: 19,
-        fontWeight: "bold"
-    },
-    closeText: {
-        color: "#FFFFFF",
-        fontSize: 25,
-        fontWeight: "bold"
-    },
-    modalContent: {
-        padding: 20,
-        paddingBottom: 40
-    },
+    modalTitle: { color: "#FFFFFF", fontSize: 19, fontWeight: "bold" },
+    closeText: { color: "#FFFFFF", fontSize: 25, fontWeight: "bold" },
+    modalContent: { padding: 20, paddingBottom: 40 },
     idCard: {
         backgroundColor: "#DBEAFE",
         padding: 18,
@@ -1022,32 +863,16 @@ const styles = StyleSheet.create({
         alignItems: "center",
         marginBottom: 15
     },
-    idTitle: {
-        color: "#475569",
-        fontSize: 14
-    },
-    idValue: {
-        color: "#173B68",
-        fontSize: 20,
-        fontWeight: "bold",
-        marginTop: 5
-    },
+    idTitle: { color: "#475569", fontSize: 14 },
+    idValue: { color: "#173B68", fontSize: 20, fontWeight: "bold", marginTop: 5 },
     detailRow: {
         backgroundColor: "#FFFFFF",
         padding: 14,
         borderRadius: 9,
         marginBottom: 8
     },
-    detailLabel: {
-        fontSize: 12,
-        color: "#64748B",
-        marginBottom: 5
-    },
-    detailValue: {
-        fontSize: 15,
-        color: "#173B68",
-        fontWeight: "600"
-    },
+    detailLabel: { fontSize: 12, color: "#64748B", marginBottom: 5 },
+    detailValue: { fontSize: 15, color: "#173B68", fontWeight: "600" },
     editButton: {
         backgroundColor: "#2878B5",
         padding: 15,
@@ -1070,8 +895,5 @@ const styles = StyleSheet.create({
         alignItems: "center",
         marginTop: 12
     },
-    cancelText: {
-        color: "#475569",
-        fontWeight: "bold"
-    }
+    cancelText: { color: "#475569", fontWeight: "bold" }
 });

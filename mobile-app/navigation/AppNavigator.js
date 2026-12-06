@@ -16,6 +16,8 @@ import AdminDashboardScreen from "../screens/AdminDashboardScreen";
 import ChildRecordScreen from "../screens/ChildRecordScreen";
 import TeacherAttendanceScreen from "../screens/TeacherAttendanceScreen";
 import DailyActivityScreen from "../screens/DailyActivityScreen";
+import PickupVerificationScreen from "../screens/PickupVerificationScreen";
+import ChildHealthScreen from "../screens/ChildHealthScreen";
 
 import ParentAttendanceScreen from "../screens/ParentAttendanceScreen";
 import ParentDailyActivitiesScreen from "../screens/ParentDailyActivitiesScreen";
@@ -56,6 +58,8 @@ export default function AppNavigator() {
                 <Stack.Screen name="ChildRecord" component={ChildRecordScreen} />
                 <Stack.Screen name="TeacherAttendance" component={TeacherAttendanceScreen} />
                 <Stack.Screen name="DailyActivity" component={DailyActivityScreen} />
+                <Stack.Screen name="PickupVerification" component={PickupVerificationScreen} />
+                <Stack.Screen name="ChildHealth" component={ChildHealthScreen} />
 
                 {/* Parent Screens */}
                 <Stack.Screen name="ParentAttendance" component={ParentAttendanceScreen} />
@@ -79,7 +83,6 @@ export default function AppNavigator() {
                     name="PaymentManagement"
                     component={PaymentManagementScreen}
                 />
-
             </Stack.Navigator>
         </NavigationContainer>
     );

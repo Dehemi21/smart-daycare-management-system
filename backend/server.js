@@ -1,3 +1,4 @@
+
 require("dotenv").config();
 
 const express = require("express");
@@ -14,6 +15,7 @@ const staffRoutes = require("./routes/staffRoutes");
 const scheduleRoutes = require("./routes/scheduleRoutes");
 const childRoutes = require("./routes/childRoutes");
 const paymentRoutes = require("./routes/paymentRoutes");
+const healthRoutes = require("./routes/healthRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -55,6 +57,7 @@ app.use("/api/staff", staffRoutes);
 app.use("/api/schedules", scheduleRoutes);
 app.use("/api/children", childRoutes);
 app.use("/api/payments", paymentRoutes);
+app.use("/api/health", healthRoutes);
 
 const startServer = async () => {
     try {

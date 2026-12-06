@@ -84,7 +84,8 @@ export default function AdminDashboardScreen({ navigation, route }) {
                     style={styles.card}
                     onPress={() => navigation.navigate(item.screen, {
                         token: token,
-                        admin: admin
+                        admin: admin,
+                        role: "admin"
                     })}
                 >
                     <Text style={styles.cardTitle}>

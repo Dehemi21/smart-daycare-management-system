@@ -42,7 +42,26 @@ const pickupRequestSchema = new mongoose.Schema(
         },
         status: {
             type: String,
+            enum: ["Pending", "Verified", "Rejected"],
             default: "Pending"
+        },
+
+        // TEACHER PICKUP VERIFICATION
+        verified_by: {
+            type: String,
+            default: ""
+        },
+        verified_teacher_name: {
+            type: String,
+            default: ""
+        },
+        verified_at: {
+            type: Date,
+            default: null
+        },
+        verification_notes: {
+            type: String,
+            default: ""
         }
     },
     {

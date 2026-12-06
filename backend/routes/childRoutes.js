@@ -20,19 +20,10 @@ const nicPattern = /^(?:[0-9]{9}[vVxX]|[0-9]{12})$/;
 router.post("/", verifyToken, adminOnly, async (req, res) => {
     try {
         const {
-            childName,
-            dateOfBirth,
-            gender,
-            classroom,
-            guardianName,
-            parentEmail,
-            motherName,
-            motherPhone,
-            motherNic,
-            fatherName,
-            fatherPhone,
-            fatherNic,
-            address
+            childName, dateOfBirth, gender, classroom,
+            guardianName, parentEmail, motherName,
+            motherPhone, motherNic, fatherName,
+            fatherPhone, fatherNic, address
         } = req.body;
 
         const requiredFields = [
@@ -42,8 +33,8 @@ router.post("/", verifyToken, adminOnly, async (req, res) => {
             fatherPhone, fatherNic, address
         ];
 
-        if (requiredFields.some(
-            value => typeof value !== "string" || !value.trim()
+        if (requiredFields.some(value =>
+            typeof value !== "string" || !value.trim()
         )) {
             return res.status(400).json({
                 success: false,
@@ -96,10 +87,7 @@ router.post("/", verifyToken, adminOnly, async (req, res) => {
         }
 
         const normalizedEmail = parentEmail.trim().toLowerCase();
-
-        const parent = await Parent.findOne({
-            email: normalizedEmail
-        });
+        const parent = await Parent.findOne({ email: normalizedEmail });
 
         const childId = "DC-" + randomUUID()
             .replace(/-/g, "")
@@ -148,7 +136,6 @@ router.post("/", verifyToken, adminOnly, async (req, res) => {
 
     } catch (error) {
         console.error("Child registration error:", error);
-
         return res.status(500).json({
             success: false,
             message: "Child registration failed."
@@ -157,8 +144,16 @@ router.post("/", verifyToken, adminOnly, async (req, res) => {
 });
 
 
-// GET ALL CHILDREN - ADMIN ONLY
-router.get("/", verifyToken, adminOnly, async (req, res) => {
+// GET ALL CHILDREN - ADMIN AND TEACHER VIEW ONLY
+router.get("/", verifyToken, (req, res, next) => {
+    if (!req.user || !["admin", "teacher"].includes(req.user.role)) {
+        return res.status(403).json({
+            success: false,
+            message: "Access denied."
+        });
+    }
+    next();
+}, async (req, res) => {
     try {
         const children = await Child.find({})
             .sort({ created_at: -1 })
@@ -189,7 +184,6 @@ router.get("/", verifyToken, adminOnly, async (req, res) => {
 
     } catch (error) {
         console.error("Get children error:", error);
-
         return res.status(500).json({
             success: false,
             message: "Failed to retrieve children."
@@ -204,18 +198,10 @@ router.put("/:childId", verifyToken, adminOnly, async (req, res) => {
         const childId = req.params.childId;
 
         const {
-            childName,
-            dateOfBirth,
-            gender,
-            classroom,
-            motherName,
-            motherPhone,
-            motherNic,
-            fatherName,
-            fatherPhone,
-            fatherNic,
-            address,
-            parentEmail
+            childName, dateOfBirth, gender, classroom,
+            motherName, motherPhone, motherNic,
+            fatherName, fatherPhone, fatherNic,
+            address, parentEmail
         } = req.body;
 
         const requiredFields = [
@@ -225,8 +211,8 @@ router.put("/:childId", verifyToken, adminOnly, async (req, res) => {
             address, parentEmail
         ];
 
-        if (requiredFields.some(
-            value => typeof value !== "string" || !value.trim()
+        if (requiredFields.some(value =>
+            typeof value !== "string" || !value.trim()
         )) {
             return res.status(400).json({
                 success: false,
@@ -279,10 +265,7 @@ router.put("/:childId", verifyToken, adminOnly, async (req, res) => {
         }
 
         const normalizedEmail = parentEmail.trim().toLowerCase();
-
-        const parent = await Parent.findOne({
-            email: normalizedEmail
-        });
+        const parent = await Parent.findOne({ email: normalizedEmail });
 
         const updatedChild = await Child.findOneAndUpdate(
             { child_id: childId },
@@ -323,7 +306,6 @@ router.put("/:childId", verifyToken, adminOnly, async (req, res) => {
 
     } catch (error) {
         console.error("Update child error:", error);
-
         return res.status(500).json({
             success: false,
             message: "Failed to update child details."
@@ -355,7 +337,6 @@ router.delete("/:childId", verifyToken, adminOnly, async (req, res) => {
 
     } catch (error) {
         console.error("Delete child error:", error);
-
         return res.status(500).json({
             success: false,
             message: "Failed to delete child registration."

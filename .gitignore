@@ -1,8 +1,14 @@
-node_modules
+
+node_modules/
 
 .env
+backend/.env
+
 backend/daycare.db
+backend/daycare_backup_before_mongodb.db
 
 backend/uploads/
+
+backend/routes/*sqlite-backup.js
 
 .expo/

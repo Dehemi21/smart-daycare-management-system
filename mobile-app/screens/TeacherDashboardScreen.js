@@ -1,3 +1,4 @@
+
 import React from "react";
 import {
     View,
@@ -7,12 +8,15 @@ import {
     ScrollView
 } from "react-native";
 
-export default function TeacherDashboardScreen({ navigation }) {
+export default function TeacherDashboardScreen({ navigation, route }) {
+
+    const token = route.params?.token;
+    const teacher = route.params?.teacher;
 
     const dashboardItems = [
         {
             title: "Child Records",
-            description: "View and manage child information",
+            description: "View children's information",
             screen: "ChildRecord"
         },
         {
@@ -44,7 +48,7 @@ export default function TeacherDashboardScreen({ navigation }) {
                 <Text style={styles.logo}>Smart Daycare</Text>
 
                 <Text style={styles.welcome}>
-                    Welcome, Teacher!
+                    Welcome, {teacher?.name || teacher?.fullName || "Teacher"}!
                 </Text>
 
                 <Text style={styles.subtitle}>
@@ -60,7 +64,13 @@ export default function TeacherDashboardScreen({ navigation }) {
                 <TouchableOpacity
                     key={index}
                     style={styles.card}
-                    onPress={() => navigation.navigate(item.screen)}
+                    onPress={() =>
+                        navigation.navigate(item.screen, {
+                            token: token,
+                            teacher: teacher,
+                            role: "teacher"
+                        })
+                    }
                 >
                     <Text style={styles.cardTitle}>
                         {item.title}
@@ -78,7 +88,7 @@ export default function TeacherDashboardScreen({ navigation }) {
 
             <TouchableOpacity
                 style={styles.logoutButton}
-                onPress={() => navigation.navigate("RoleSelection")}
+                onPress={() => navigation.replace("RoleSelection")}
             >
                 <Text style={styles.logoutText}>
                     Logout

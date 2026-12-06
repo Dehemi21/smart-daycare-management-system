@@ -1,10 +1,11 @@
-
 const express = require("express");
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const { randomUUID } = require("crypto");
-const db = require("../database");
+
+const DailyActivity = require("../models/DailyActivity");
+const Child = require("../models/Child");
 
 const router = express.Router();
 
@@ -40,92 +41,103 @@ const fileFilter = (req, file, cb) => {
 
 // Configure Multer
 const upload = multer({
-    storage: storage,
-    fileFilter: fileFilter,
+    storage,
+    fileFilter,
     limits: {
         fileSize: 5 * 1024 * 1024
     }
 });
 
 // Upload Daily Activity
-router.post(
-    "/upload",
-    upload.single("photo"),
-    (req, res) => {
-        try {
-            const { childId, activityType, description } = req.body;
+router.post("/upload", upload.single("photo"), async (req, res) => {
+    try {
+        const { childId, activityType, description } = req.body;
 
-            if (!childId || !activityType || !description) {
-                return res.status(400).json({
-                    message: "Please provide all activity details."
-                });
+        if (!childId || !activityType || !description) {
+            if (req.file) {
+                fs.unlinkSync(req.file.path);
             }
 
-            const activity = {
-                id: randomUUID(),
-                childId,
-                activityType,
-                description,
-                photo: req.file
-                    ? `/uploads/${req.file.filename}`
-                    : null,
-                createdAt: new Date().toISOString()
-            };
-
-            const insertActivity = db.prepare(`
-                INSERT INTO daily_activities
-                (id, child_id, activity_type, description, photo, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-            `);
-
-            insertActivity.run(
-                activity.id,
-                activity.childId,
-                activity.activityType,
-                activity.description,
-                activity.photo,
-                activity.createdAt
-            );
-
-            res.status(201).json({
-                message: "Daily activity uploaded successfully!",
-                activity
-            });
-
-        } catch (error) {
-            console.error("Activity upload error:", error);
-
-            res.status(500).json({
-                message: "Activity upload failed."
+            return res.status(400).json({
+                message: "Please provide all activity details."
             });
         }
+
+        const child = await Child.findOne({
+            child_id: String(childId).trim()
+        });
+
+        if (!child) {
+            if (req.file) {
+                fs.unlinkSync(req.file.path);
+            }
+
+            return res.status(404).json({
+                message: "Selected child was not found."
+            });
+        }
+
+        const activity = await DailyActivity.create({
+            legacy_id: randomUUID(),
+            child_id: String(childId).trim(),
+            activity_type: activityType.trim(),
+            description: description.trim(),
+            photo: req.file
+                ? `/uploads/${req.file.filename}`
+                : ""
+        });
+
+        return res.status(201).json({
+            message: "Daily activity uploaded successfully!",
+            activity: {
+                id: activity.legacy_id,
+                childId: activity.child_id,
+                activityType: activity.activity_type,
+                description: activity.description,
+                photo: activity.photo || null,
+                createdAt: activity.created_at
+            }
+        });
+
+    } catch (error) {
+        console.error("Activity upload error:", error);
+
+        if (req.file && fs.existsSync(req.file.path)) {
+            fs.unlinkSync(req.file.path);
+        }
+
+        return res.status(500).json({
+            message: "Activity upload failed."
+        });
     }
-);
+});
 
 // Get activities for a child
-router.get("/child/:childId", (req, res) => {
+router.get("/child/:childId", async (req, res) => {
     try {
-        const childActivities = db.prepare(`
-            SELECT
-                id,
-                child_id AS childId,
-                activity_type AS activityType,
-                description,
-                photo,
-                created_at AS createdAt
-            FROM daily_activities
-            WHERE child_id = ?
-            ORDER BY created_at DESC
-        `).all(req.params.childId);
+        const childActivities = await DailyActivity.find({
+            child_id: String(req.params.childId)
+        })
+            .sort({ created_at: -1 })
+            .lean();
 
-        res.json({
-            activities: childActivities
+        const formattedActivities = childActivities.map((item) => ({
+            id: item.legacy_id || item._id.toString(),
+            childId: item.child_id,
+            activityType: item.activity_type,
+            description: item.description,
+            photo: item.photo || null,
+            createdAt: item.created_at
+        }));
+
+        return res.json({
+            activities: formattedActivities
         });
 
     } catch (error) {
         console.error("Get activities error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             message: "Failed to retrieve daily activities."
         });
     }

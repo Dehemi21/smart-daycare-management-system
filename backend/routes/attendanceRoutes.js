@@ -1,14 +1,13 @@
-
 const express = require("express");
 const { randomUUID } = require("crypto");
-const db = require("../database");
+const Attendance = require("../models/Attendance");
 
 const router = express.Router();
 
 const allowedStatuses = ["Present", "Absent", "Late"];
 
 const isValidDate = (date) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) {
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
         return false;
     }
 
@@ -29,10 +28,9 @@ const getLocalTimestamp = (date) => {
 };
 
 // SAVE ATTENDANCE FOR A DATE
-router.post("/save", (req, res) => {
+router.post("/save", async (req, res) => {
     try {
         const { records } = req.body;
-
         const attendanceDate = req.body.attendanceDate;
 
         if (!isValidDate(attendanceDate)) {
@@ -60,7 +58,6 @@ router.post("/save", (req, res) => {
             });
         }
 
-        // Prevent duplicate child IDs in the same request
         const childIds = validRecords.map(record => String(record.childId));
 
         if (new Set(childIds).size !== childIds.length) {
@@ -71,49 +68,37 @@ router.post("/save", (req, res) => {
 
         const markedAt = getLocalTimestamp(attendanceDate);
 
-        const deleteExisting = db.prepare(`
-            DELETE FROM attendance
-            WHERE child_id = ?
-            AND substr(marked_at, 1, 10) = ?
-        `);
+        // Replace existing records for these children on this date
+        const operations = validRecords.map(record => {
+            const childId = String(record.childId);
 
-        const insertAttendance = db.prepare(`
-            INSERT INTO attendance (
-                id,
-                child_id,
-                child_name,
-                status,
-                marked_at
-            )
-            VALUES (?, ?, ?, ?, ?)
-        `);
+            return {
+                updateOne: {
+                    filter: {
+                        child_id: childId,
+                        marked_at: {
+                            $gte: `${attendanceDate}T00:00:00`,
+                            $lt: `${attendanceDate}T24:00:00`
+                        }
+                    },
+                    update: {
+                        $set: {
+                            child_name: String(record.childName),
+                            status: record.status,
+                            marked_at: markedAt
+                        },
+                        $setOnInsert: {
+                            attendance_id: randomUUID()
+                        }
+                    },
+                    upsert: true
+                }
+            };
+        });
 
-        db.exec("BEGIN TRANSACTION");
+        await Attendance.bulkWrite(operations);
 
-        try {
-            for (const record of validRecords) {
-                const childId = String(record.childId);
-
-                // Replace an existing record for this child and date
-                deleteExisting.run(childId, attendanceDate);
-
-                insertAttendance.run(
-                    randomUUID(),
-                    childId,
-                    record.childName,
-                    record.status,
-                    markedAt
-                );
-            }
-
-            db.exec("COMMIT");
-
-        } catch (error) {
-            db.exec("ROLLBACK");
-            throw error;
-        }
-
-        res.status(201).json({
+        return res.status(201).json({
             message: "Attendance saved successfully!",
             date: attendanceDate,
             records: validRecords.length
@@ -122,14 +107,14 @@ router.post("/save", (req, res) => {
     } catch (error) {
         console.error("Attendance save error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             message: "Failed to save attendance."
         });
     }
 });
 
 // GET ATTENDANCE FOR A SPECIFIC DATE
-router.get("/date/:date", (req, res) => {
+router.get("/date/:date", async (req, res) => {
     try {
         const attendanceDate = req.params.date;
 
@@ -139,55 +124,62 @@ router.get("/date/:date", (req, res) => {
             });
         }
 
-        const records = db.prepare(`
-            SELECT
-                id,
-                child_id AS childId,
-                child_name AS childName,
-                status,
-                marked_at AS markedAt
-            FROM attendance
-            WHERE substr(marked_at, 1, 10) = ?
-            ORDER BY child_name ASC
-        `).all(attendanceDate);
+        const records = await Attendance.find({
+            marked_at: {
+                $gte: `${attendanceDate}T00:00:00`,
+                $lt: `${attendanceDate}T24:00:00`
+            }
+        })
+            .sort({ child_name: 1 })
+            .lean();
 
-        res.json({
+        const formattedRecords = records.map(item => ({
+            id: item.attendance_id,
+            childId: item.child_id,
+            childName: item.child_name,
+            status: item.status,
+            markedAt: item.marked_at
+        }));
+
+        return res.json({
             date: attendanceDate,
-            attendance: records
+            attendance: formattedRecords
         });
 
     } catch (error) {
         console.error("Attendance date loading error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             message: "Failed to load attendance for this date."
         });
     }
 });
 
 // GET ATTENDANCE HISTORY FOR A CHILD
-router.get("/child/:childId", (req, res) => {
+router.get("/child/:childId", async (req, res) => {
     try {
-        const childRecords = db.prepare(`
-            SELECT
-                id,
-                child_id AS childId,
-                child_name AS childName,
-                status,
-                marked_at AS markedAt
-            FROM attendance
-            WHERE child_id = ?
-            ORDER BY marked_at DESC
-        `).all(String(req.params.childId));
+        const childRecords = await Attendance.find({
+            child_id: String(req.params.childId)
+        })
+            .sort({ marked_at: -1 })
+            .lean();
 
-        res.json({
-            attendance: childRecords
+        const formattedRecords = childRecords.map(item => ({
+            id: item.attendance_id,
+            childId: item.child_id,
+            childName: item.child_name,
+            status: item.status,
+            markedAt: item.marked_at
+        }));
+
+        return res.json({
+            attendance: formattedRecords
         });
 
     } catch (error) {
         console.error("Attendance history error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             message: "Failed to load attendance history."
         });
     }

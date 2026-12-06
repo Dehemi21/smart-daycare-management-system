@@ -1,7 +1,11 @@
+
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const db = require("../database");
+
+const Parent = require("../models/Parent");
+const Admin = require("../models/Admin");
+const Staff = require("../models/Staff");
 
 const router = express.Router();
 
@@ -16,6 +20,14 @@ function validPassword(password) {
         /[0-9]/.test(password) &&
         /[^A-Za-z0-9]/.test(password)
     );
+}
+
+function isDuplicateKey(error) {
+    return error && error.code === 11000;
+}
+
+function getPublicId(document) {
+    return document.legacy_id || document._id.toString();
 }
 
 // ===============================
@@ -40,20 +52,33 @@ router.post("/register", async (req, res) => {
         }
 
         const normalizedEmail = email.trim().toLowerCase();
+
+        const existingParent = await Parent.findOne({
+            email: normalizedEmail
+        });
+
+        if (existingParent) {
+            return res.status(409).json({
+                success: false,
+                message: "This email is already registered."
+            });
+        }
+
         const passwordHash = await bcrypt.hash(password, 12);
 
-        db.prepare(`
-            INSERT INTO parents (full_name, email, password_hash)
-            VALUES (?, ?, ?)
-        `).run(fullName.trim(), normalizedEmail, passwordHash);
+        await Parent.create({
+            full_name: fullName.trim(),
+            email: normalizedEmail,
+            password_hash: passwordHash
+        });
 
-        res.status(201).json({
+        return res.status(201).json({
             success: true,
             message: "Parent account created successfully!"
         });
 
     } catch (error) {
-        if (error.message.includes("UNIQUE constraint failed")) {
+        if (isDuplicateKey(error)) {
             return res.status(409).json({
                 success: false,
                 message: "This email is already registered."
@@ -62,7 +87,7 @@ router.post("/register", async (req, res) => {
 
         console.error("Parent registration error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Registration failed."
         });
@@ -91,9 +116,9 @@ router.post("/login", async (req, res) => {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        const parent = db.prepare(
-            "SELECT * FROM parents WHERE email = ?"
-        ).get(normalizedEmail);
+        const parent = await Parent.findOne({
+            email: normalizedEmail
+        });
 
         if (!parent) {
             return res.status(401).json({
@@ -114,18 +139,24 @@ router.post("/login", async (req, res) => {
             });
         }
 
+        const parentId = getPublicId(parent);
+
         const token = jwt.sign(
-            { id: parent.id, role: "parent" },
+            {
+                id: parentId,
+                mongoId: parent._id.toString(),
+                role: "parent"
+            },
             process.env.JWT_SECRET,
             { expiresIn: "1d" }
         );
 
-        res.json({
+        return res.json({
             success: true,
             message: "Login successful!",
             token,
             parent: {
-                id: parent.id,
+                id: parentId,
                 fullName: parent.full_name,
                 email: parent.email
             }
@@ -134,9 +165,104 @@ router.post("/login", async (req, res) => {
     } catch (error) {
         console.error("Parent login error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Login failed."
+        });
+    }
+});
+
+// ===============================
+// TEACHER LOGIN
+// ===============================
+
+router.post("/teacher/login", async (req, res) => {
+    try {
+        const { email, password } = req.body;
+
+        if (
+            typeof email !== "string" ||
+            !emailPattern.test(email.trim()) ||
+            typeof password !== "string" ||
+            !password
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Please enter a valid email and password."
+            });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        const teacher = await Staff.findOne({
+            email: normalizedEmail
+        });
+
+        if (!teacher) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid email or password."
+            });
+        }
+
+        if (teacher.employment_status !== "Active") {
+            return res.status(403).json({
+                success: false,
+                message: "Your staff account is inactive. Please contact the administrator."
+            });
+        }
+
+        if (!teacher.password_hash) {
+            return res.status(401).json({
+                success: false,
+                message: "Teacher login account is not configured. Please contact the administrator."
+            });
+        }
+
+        const passwordMatches = await bcrypt.compare(
+            password,
+            teacher.password_hash
+        );
+
+        if (!passwordMatches) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid email or password."
+            });
+        }
+
+        const teacherId = teacher.staff_id || teacher._id.toString();
+
+        const token = jwt.sign(
+            {
+                id: teacherId,
+                mongoId: teacher._id.toString(),
+                staffId: teacher.staff_id,
+                role: "teacher"
+            },
+            process.env.JWT_SECRET,
+            { expiresIn: "1d" }
+        );
+
+        return res.json({
+            success: true,
+            message: "Teacher login successful!",
+            token,
+            teacher: {
+                id: teacherId,
+                name: teacher.name,
+                email: teacher.email,
+                employeeId: teacher.employee_id,
+                position: teacher.position
+            }
+        });
+
+    } catch (error) {
+        console.error("Teacher login error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Teacher login failed."
         });
     }
 });
@@ -145,8 +271,7 @@ router.post("/login", async (req, res) => {
 // ADMIN REGISTRATION
 // ===============================
 
-// Registration is intended for initial admin setup.
-// Do not expose this endpoint publicly in production.
+// Restrict this endpoint before public production deployment.
 
 router.post("/admin/register", async (req, res) => {
     try {
@@ -167,20 +292,32 @@ router.post("/admin/register", async (req, res) => {
 
         const normalizedEmail = email.trim().toLowerCase();
 
+        const existingAdmin = await Admin.findOne({
+            email: normalizedEmail
+        });
+
+        if (existingAdmin) {
+            return res.status(409).json({
+                success: false,
+                message: "This admin email is already registered."
+            });
+        }
+
         const passwordHash = await bcrypt.hash(password, 12);
 
-        db.prepare(`
-            INSERT INTO admins (full_name, email, password_hash)
-            VALUES (?, ?, ?)
-        `).run(fullName.trim(), normalizedEmail, passwordHash);
+        await Admin.create({
+            full_name: fullName.trim(),
+            email: normalizedEmail,
+            password_hash: passwordHash
+        });
 
-        res.status(201).json({
+        return res.status(201).json({
             success: true,
             message: "Admin account created successfully!"
         });
 
     } catch (error) {
-        if (error.message.includes("UNIQUE constraint failed")) {
+        if (isDuplicateKey(error)) {
             return res.status(409).json({
                 success: false,
                 message: "This admin email is already registered."
@@ -189,7 +326,7 @@ router.post("/admin/register", async (req, res) => {
 
         console.error("Admin registration error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Admin registration failed."
         });
@@ -218,9 +355,9 @@ router.post("/admin/login", async (req, res) => {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        const admin = db.prepare(
-            "SELECT * FROM admins WHERE email = ?"
-        ).get(normalizedEmail);
+        const admin = await Admin.findOne({
+            email: normalizedEmail
+        });
 
         if (!admin) {
             return res.status(401).json({
@@ -241,18 +378,24 @@ router.post("/admin/login", async (req, res) => {
             });
         }
 
+        const adminId = getPublicId(admin);
+
         const token = jwt.sign(
-            { id: admin.id, role: "admin" },
+            {
+                id: adminId,
+                mongoId: admin._id.toString(),
+                role: "admin"
+            },
             process.env.JWT_SECRET,
             { expiresIn: "1d" }
         );
 
-        res.json({
+        return res.json({
             success: true,
             message: "Admin login successful!",
             token,
             admin: {
-                id: admin.id,
+                id: adminId,
                 fullName: admin.full_name,
                 email: admin.email
             }
@@ -261,7 +404,7 @@ router.post("/admin/login", async (req, res) => {
     } catch (error) {
         console.error("Admin login error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Admin login failed."
         });

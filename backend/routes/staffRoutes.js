@@ -1,11 +1,10 @@
-
 const express = require("express");
 const { randomUUID } = require("crypto");
-const db = require("../database");
+const bcrypt = require("bcryptjs");
+const Staff = require("../models/Staff");
 
 const router = express.Router();
 
-// VALIDATE STAFF DETAILS
 const validateStaff = (
     name,
     employeeId,
@@ -16,112 +15,109 @@ const validateStaff = (
     workStartDate,
     employmentStatus
 ) => {
-    const fields = [
-        name,
-        employeeId,
-        nic,
-        position,
-        phone,
-        address,
-        workStartDate,
-        employmentStatus
-    ];
-
-    if (!fields.every(value => typeof value === "string")) {
-        return "Please enter valid staff details.";
+    if (
+        !name || !employeeId || !nic || !position ||
+        !phone || !address || !workStartDate || !employmentStatus
+    ) {
+        return "All staff fields are required.";
     }
 
-    if (fields.some(value => !value.trim())) {
-        return "All staff details are required.";
+    if (!/^EMP[0-9]{3,}$/i.test(employeeId)) {
+        return "Employee ID must be like EMP001.";
     }
 
-    if (!/^EMP[0-9]{3,}$/.test(employeeId.trim().toUpperCase())) {
-        return "Employee ID must follow the format EMP001.";
-    }
-
-    if (!/^[0-9]{10}$/.test(phone.trim())) {
+    if (!/^[0-9]{10}$/.test(phone)) {
         return "Phone number must contain exactly 10 digits.";
     }
 
-    const cleanNIC = nic.trim().toUpperCase();
-
-    if (!/^([0-9]{9}[VX]|[0-9]{12})$/.test(cleanNIC)) {
-        return "Enter a valid Sri Lankan NIC number.";
+    if (!/^([0-9]{9}[vVxX]|[0-9]{12})$/.test(nic)) {
+        return "Invalid NIC number.";
     }
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(workStartDate.trim())) {
-        return "Enter a valid work start date.";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(workStartDate)) {
+        return "Work start date must be YYYY-MM-DD.";
     }
 
-    if (!["Active", "Inactive"].includes(employmentStatus.trim())) {
+    if (!["Active", "Inactive"].includes(employmentStatus)) {
         return "Employment status must be Active or Inactive.";
     }
 
     return null;
 };
 
-// CHECK DUPLICATE EMPLOYEE ID AND NIC
-const checkDuplicates = (employeeId, nic, currentId = null) => {
-    const existingEmployee = db.prepare(`
-        SELECT id FROM staff
-        WHERE UPPER(employee_id) = UPPER(?)
-        AND id != ?
-    `).get(employeeId, currentId || "");
-
-    if (existingEmployee) {
-        return "This Employee ID is already registered.";
-    }
-
-    const existingNIC = db.prepare(`
-        SELECT id FROM staff
-        WHERE UPPER(nic) = UPPER(?)
-        AND id != ?
-    `).get(nic, currentId || "");
-
-    if (existingNIC) {
-        return "This NIC Number is already registered.";
-    }
-
-    return null;
+const validateEmail = (email) => {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 };
 
-// GET ALL STAFF
-router.get("/", (req, res) => {
+const validatePassword = (password) => {
+    return (
+        typeof password === "string" &&
+        password.length >= 8 &&
+        /[A-Z]/.test(password) &&
+        /[a-z]/.test(password) &&
+        /[0-9]/.test(password) &&
+        /[^A-Za-z0-9]/.test(password)
+    );
+};
+
+const checkDuplicates = async (employeeId, nic, email, excludeId = null) => {
+    const conditions = [
+        { employee_id: employeeId },
+        { nic: nic }
+    ];
+
+    if (email) {
+        conditions.push({ email: email });
+    }
+
+    const query = {
+        $or: conditions
+    };
+
+    if (excludeId) {
+        query.staff_id = { $ne: excludeId };
+    }
+
+    return await Staff.findOne(query);
+};
+
+// GET all staff
+router.get("/", async (req, res) => {
     try {
-        const staffMembers = db.prepare(`
-            SELECT
-                id,
-                name,
-                employee_id AS employeeId,
-                nic,
-                position,
-                phone,
-                address,
-                work_start_date AS workStartDate,
-                employment_status AS employmentStatus,
-                created_at AS createdAt
-            FROM staff
-            ORDER BY created_at DESC
-        `).all();
+        const staff = await Staff.find()
+            .sort({ created_at: -1 })
+            .lean();
 
-        res.json({
+        const formattedStaff = staff.map((item) => ({
+            id: item.staff_id,
+            name: item.name,
+            employeeId: item.employee_id || item.employee_number || "",
+            nic: item.nic || "",
+            position: item.position,
+            phone: item.phone || "",
+            address: item.address || "",
+            workStartDate: item.work_start_date || "",
+            employmentStatus: item.employment_status || "Active",
+            email: item.email || "",
+            createdAt: item.created_at
+        }));
+
+        return res.json({
             success: true,
-            count: staffMembers.length,
-            data: staffMembers
+            count: formattedStaff.length,
+            data: formattedStaff
         });
-
     } catch (error) {
         console.error("Get staff error:", error);
-
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
-            message: "Failed to load staff records."
+            message: "Failed to retrieve staff records."
         });
     }
 });
 
-// ADD NEW STAFF
-router.post("/", (req, res) => {
+// POST create staff
+router.post("/", async (req, res) => {
     try {
         const {
             name,
@@ -131,16 +127,30 @@ router.post("/", (req, res) => {
             phone,
             address,
             workStartDate,
-            employmentStatus
+            employmentStatus,
+            email,
+            password
         } = req.body;
 
+        const cleanName = typeof name === "string" ? name.trim() : "";
+        const cleanEmployeeId = typeof employeeId === "string"
+            ? employeeId.trim().toUpperCase()
+            : "";
+        const cleanNic = typeof nic === "string" ? nic.trim() : "";
+        const cleanPosition = typeof position === "string" ? position.trim() : "";
+        const cleanPhone = typeof phone === "string" ? phone.trim() : "";
+        const cleanAddress = typeof address === "string" ? address.trim() : "";
+        const cleanEmail = typeof email === "string"
+            ? email.trim().toLowerCase()
+            : "";
+
         const validationError = validateStaff(
-            name,
-            employeeId,
-            nic,
-            position,
-            phone,
-            address,
+            cleanName,
+            cleanEmployeeId,
+            cleanNic,
+            cleanPosition,
+            cleanPhone,
+            cleanAddress,
             workStartDate,
             employmentStatus
         );
@@ -152,199 +162,251 @@ router.post("/", (req, res) => {
             });
         }
 
-        const cleanEmployeeId = employeeId.trim().toUpperCase();
-        const cleanNIC = nic.trim().toUpperCase();
+        if (cleanEmail && !validateEmail(cleanEmail)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid email address."
+            });
+        }
 
-        const duplicateError = checkDuplicates(
+        if (cleanEmail && !password) {
+            return res.status(400).json({
+                success: false,
+                message: "Password is required when email is provided."
+            });
+        }
+
+        if (password && !validatePassword(password)) {
+            return res.status(400).json({
+                success: false,
+                message: "Password must contain at least 8 characters, uppercase, lowercase, number and special character."
+            });
+        }
+
+        const duplicate = await checkDuplicates(
             cleanEmployeeId,
-            cleanNIC
+            cleanNic,
+            cleanEmail
         );
 
-        if (duplicateError) {
+        if (duplicate) {
             return res.status(409).json({
                 success: false,
-                message: duplicateError
+                message: "Employee ID, NIC or email already exists."
             });
         }
 
-        const newStaff = {
-            id: randomUUID(),
-            name: name.trim(),
-            employeeId: cleanEmployeeId,
-            nic: cleanNIC,
-            position: position.trim(),
-            phone: phone.trim(),
-            address: address.trim(),
-            workStartDate: workStartDate.trim(),
-            employmentStatus: employmentStatus.trim()
-        };
+        const passwordHash = password
+            ? await bcrypt.hash(password, 12)
+            : undefined;
 
-        db.prepare(`
-            INSERT INTO staff (
-                id,
-                name,
-                employee_id,
-                nic,
-                position,
-                phone,
-                address,
-                work_start_date,
-                employment_status
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-            newStaff.id,
-            newStaff.name,
-            newStaff.employeeId,
-            newStaff.nic,
-            newStaff.position,
-            newStaff.phone,
-            newStaff.address,
-            newStaff.workStartDate,
-            newStaff.employmentStatus
-        );
-
-        res.status(201).json({
-            success: true,
-            message: "Staff record saved successfully.",
-            data: newStaff
+        const newStaff = await Staff.create({
+            staff_id: randomUUID(),
+            name: cleanName,
+            employee_id: cleanEmployeeId,
+            employee_number: cleanEmployeeId,
+            nic: cleanNic,
+            position: cleanPosition,
+            phone: cleanPhone,
+            address: cleanAddress,
+            work_start_date: workStartDate,
+            employment_status: employmentStatus,
+            ...(cleanEmail ? { email: cleanEmail } : {}),
+            ...(passwordHash ? { password_hash: passwordHash } : {})
         });
 
+        return res.status(201).json({
+            success: true,
+            message: "Staff member added successfully.",
+            data: {
+                id: newStaff.staff_id,
+                name: newStaff.name,
+                employeeId: newStaff.employee_id,
+                nic: newStaff.nic,
+                position: newStaff.position,
+                phone: newStaff.phone,
+                address: newStaff.address,
+                workStartDate: newStaff.work_start_date,
+                employmentStatus: newStaff.employment_status,
+                email: newStaff.email || ""
+            }
+        });
     } catch (error) {
-        console.error("Staff save error:", error);
+        console.error("Create staff error:", error);
 
-        res.status(500).json({
+        if (error.code === 11000) {
+            return res.status(409).json({
+                success: false,
+                message: "Employee ID, NIC or email already exists."
+            });
+        }
+
+        return res.status(500).json({
             success: false,
-            message: "Failed to save staff record."
+            message: "Failed to add staff member."
         });
     }
 });
 
-// UPDATE STAFF
-router.put("/:id", (req, res) => {
+// PUT update staff
+router.put("/:id", async (req, res) => {
     try {
-        const {
-            name,
-            employeeId,
-            nic,
-            position,
-            phone,
-            address,
-            workStartDate,
-            employmentStatus
-        } = req.body;
-
-        const { id } = req.params;
-
-        const validationError = validateStaff(
-            name,
-            employeeId,
-            nic,
-            position,
-            phone,
-            address,
-            workStartDate,
-            employmentStatus
-        );
-
-        if (validationError) {
-            return res.status(400).json({
-                success: false,
-                message: validationError
-            });
-        }
-
-        const existingStaff = db.prepare(`
-            SELECT id FROM staff WHERE id = ?
-        `).get(id);
+        const existingStaff = await Staff.findOne({
+            staff_id: req.params.id
+        });
 
         if (!existingStaff) {
             return res.status(404).json({
                 success: false,
-                message: "Staff record not found."
+                message: "Staff member not found."
             });
         }
 
-        const cleanEmployeeId = employeeId.trim().toUpperCase();
-        const cleanNIC = nic.trim().toUpperCase();
+        const {
+            name,
+            employeeId,
+            nic,
+            position,
+            phone,
+            address,
+            workStartDate,
+            employmentStatus,
+            email,
+            password
+        } = req.body;
 
-        const duplicateError = checkDuplicates(
+        const cleanName = typeof name === "string" ? name.trim() : "";
+        const cleanEmployeeId = typeof employeeId === "string"
+            ? employeeId.trim().toUpperCase()
+            : "";
+        const cleanNic = typeof nic === "string" ? nic.trim() : "";
+        const cleanPosition = typeof position === "string" ? position.trim() : "";
+        const cleanPhone = typeof phone === "string" ? phone.trim() : "";
+        const cleanAddress = typeof address === "string" ? address.trim() : "";
+        const cleanEmail = typeof email === "string"
+            ? email.trim().toLowerCase()
+            : "";
+
+        const validationError = validateStaff(
+            cleanName,
             cleanEmployeeId,
-            cleanNIC,
-            id
+            cleanNic,
+            cleanPosition,
+            cleanPhone,
+            cleanAddress,
+            workStartDate,
+            employmentStatus
         );
 
-        if (duplicateError) {
+        if (validationError) {
+            return res.status(400).json({
+                success: false,
+                message: validationError
+            });
+        }
+
+        if (cleanEmail && !validateEmail(cleanEmail)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid email address."
+            });
+        }
+
+        if (password && !validatePassword(password)) {
+            return res.status(400).json({
+                success: false,
+                message: "Password must contain at least 8 characters, uppercase, lowercase, number and special character."
+            });
+        }
+
+        const duplicate = await checkDuplicates(
+            cleanEmployeeId,
+            cleanNic,
+            cleanEmail,
+            req.params.id
+        );
+
+        if (duplicate) {
             return res.status(409).json({
                 success: false,
-                message: duplicateError
+                message: "Employee ID, NIC or email already exists."
             });
         }
 
-        db.prepare(`
-            UPDATE staff
-            SET
-                name = ?,
-                employee_id = ?,
-                nic = ?,
-                position = ?,
-                phone = ?,
-                address = ?,
-                work_start_date = ?,
-                employment_status = ?
-            WHERE id = ?
-        `).run(
-            name.trim(),
-            cleanEmployeeId,
-            cleanNIC,
-            position.trim(),
-            phone.trim(),
-            address.trim(),
-            workStartDate.trim(),
-            employmentStatus.trim(),
-            id
-        );
+        existingStaff.name = cleanName;
+        existingStaff.employee_id = cleanEmployeeId;
+        existingStaff.employee_number = cleanEmployeeId;
+        existingStaff.nic = cleanNic;
+        existingStaff.position = cleanPosition;
+        existingStaff.phone = cleanPhone;
+        existingStaff.address = cleanAddress;
+        existingStaff.work_start_date = workStartDate;
+        existingStaff.employment_status = employmentStatus;
+        existingStaff.email = cleanEmail || undefined;
 
-        res.json({
+        if (password) {
+            existingStaff.password_hash = await bcrypt.hash(password, 12);
+        }
+
+        await existingStaff.save();
+
+        return res.json({
             success: true,
-            message: "Staff record updated successfully."
+            message: "Staff member updated successfully.",
+            data: {
+                id: existingStaff.staff_id,
+                name: existingStaff.name,
+                employeeId: existingStaff.employee_id,
+                nic: existingStaff.nic,
+                position: existingStaff.position,
+                phone: existingStaff.phone,
+                address: existingStaff.address,
+                workStartDate: existingStaff.work_start_date,
+                employmentStatus: existingStaff.employment_status,
+                email: existingStaff.email || ""
+            }
         });
-
     } catch (error) {
-        console.error("Staff update error:", error);
+        console.error("Update staff error:", error);
 
-        res.status(500).json({
+        if (error.code === 11000) {
+            return res.status(409).json({
+                success: false,
+                message: "Employee ID, NIC or email already exists."
+            });
+        }
+
+        return res.status(500).json({
             success: false,
-            message: "Failed to update staff record."
+            message: "Failed to update staff member."
         });
     }
 });
 
-// DELETE STAFF
-router.delete("/:id", (req, res) => {
+// DELETE staff
+router.delete("/:id", async (req, res) => {
     try {
-        const result = db.prepare(`
-            DELETE FROM staff WHERE id = ?
-        `).run(req.params.id);
+        const deletedStaff = await Staff.findOneAndDelete({
+            staff_id: req.params.id
+        });
 
-        if (result.changes === 0) {
+        if (!deletedStaff) {
             return res.status(404).json({
                 success: false,
-                message: "Staff record not found."
+                message: "Staff member not found."
             });
         }
 
-        res.json({
+        return res.json({
             success: true,
-            message: "Staff record deleted successfully."
+            message: "Staff member deleted successfully."
         });
-
     } catch (error) {
-        console.error("Staff delete error:", error);
+        console.error("Delete staff error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
-            message: "Failed to delete staff record."
+            message: "Failed to delete staff member."
         });
     }
 });

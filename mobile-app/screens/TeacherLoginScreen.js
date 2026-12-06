@@ -1,3 +1,4 @@
+
 import React, { useState } from "react";
 import {
     View,
@@ -9,6 +10,8 @@ import {
     ActivityIndicator
 } from "react-native";
 
+const API_URL = "http://192.168.1.200:3000";
+
 export default function TeacherLoginScreen({ navigation }) {
 
     const [email, setEmail] = useState("");
@@ -17,7 +20,7 @@ export default function TeacherLoginScreen({ navigation }) {
 
     const handleLogin = async () => {
 
-        if (!email.trim() || !password.trim()) {
+        if (!email.trim() || !password) {
             Alert.alert(
                 "Missing Details",
                 "Please enter your email and password."
@@ -28,11 +31,41 @@ export default function TeacherLoginScreen({ navigation }) {
         try {
             setLoading(true);
 
-            navigation.replace("TeacherDashboard");
+            const response = await fetch(
+                `${API_URL}/api/auth/teacher/login`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        email: email.trim().toLowerCase(),
+                        password: password
+                    })
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                Alert.alert(
+                    "Login Failed",
+                    result.message || "Invalid email or password."
+                );
+                return;
+            }
+
+            navigation.replace("TeacherDashboard", {
+                token: result.token,
+                teacher: result.teacher
+            });
+
         } catch (error) {
+            console.error("Teacher login error:", error);
+
             Alert.alert(
-                "Login Failed",
-                "Unable to login. Please try again."
+                "Connection Error",
+                "Unable to connect to the server. Please check your internet connection and try again."
             );
         } finally {
             setLoading(false);
@@ -84,10 +117,14 @@ export default function TeacherLoginScreen({ navigation }) {
                     value={password}
                     onChangeText={setPassword}
                     secureTextEntry
+                    autoCapitalize="none"
                 />
 
                 <TouchableOpacity
-                    style={styles.loginButton}
+                    style={[
+                        styles.loginButton,
+                        loading && { opacity: 0.7 }
+                    ]}
                     onPress={handleLogin}
                     disabled={loading}
                 >

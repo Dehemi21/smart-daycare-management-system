@@ -1,7 +1,9 @@
 
 const express = require("express");
 const { randomUUID } = require("crypto");
-const db = require("../database");
+
+const Child = require("../models/Child");
+const Parent = require("../models/Parent");
 
 const {
     verifyToken,
@@ -15,7 +17,7 @@ const phonePattern = /^[0-9]{10}$/;
 const nicPattern = /^(?:[0-9]{9}[vVxX]|[0-9]{12})$/;
 
 // REGISTER CHILD - ADMIN ONLY
-router.post("/", verifyToken, adminOnly, (req, res) => {
+router.post("/", verifyToken, adminOnly, async (req, res) => {
     try {
         const {
             childName,
@@ -56,6 +58,16 @@ router.post("/", verifyToken, adminOnly, (req, res) => {
             });
         }
 
+        if (
+            !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth.trim()) ||
+            Number.isNaN(Date.parse(dateOfBirth.trim()))
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Date of birth must use YYYY-MM-DD format."
+            });
+        }
+
         if (!emailPattern.test(parentEmail.trim())) {
             return res.status(400).json({
                 success: false,
@@ -83,68 +95,61 @@ router.post("/", verifyToken, adminOnly, (req, res) => {
             });
         }
 
+        const normalizedEmail = parentEmail.trim().toLowerCase();
+
+        const parent = await Parent.findOne({
+            email: normalizedEmail
+        });
+
         const childId = "DC-" + randomUUID()
             .replace(/-/g, "")
             .slice(0, 8)
             .toUpperCase();
 
-        const normalizedEmail = parentEmail.trim().toLowerCase();
-
-        const parent = db.prepare(`
-            SELECT id FROM parents WHERE email = ?
-        `).get(normalizedEmail);
-
-        db.prepare(`
-            INSERT INTO children (
-                child_id, child_name, date_of_birth, gender,
-                classroom, guardian_name, parent_email, parent_id,
-                mother_name, mother_phone, mother_nic,
-                father_name, father_phone, father_nic, address
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-            childId,
-            childName.trim(),
-            dateOfBirth.trim(),
+        const child = await Child.create({
+            child_id: childId,
+            child_name: childName.trim(),
+            date_of_birth: dateOfBirth.trim(),
             gender,
-            classroom.trim(),
-            guardianName.trim(),
-            normalizedEmail,
-            parent ? parent.id : null,
-            motherName.trim(),
-            motherPhone.trim(),
-            motherNic.trim().toUpperCase(),
-            fatherName.trim(),
-            fatherPhone.trim(),
-            fatherNic.trim().toUpperCase(),
-            address.trim()
-        );
+            classroom: classroom.trim(),
+            guardian_name: guardianName.trim(),
+            parent_email: normalizedEmail,
+            parent_id: parent ? parent._id : null,
+            legacy_parent_id: parent ? parent.legacy_id || null : null,
+            mother_name: motherName.trim(),
+            mother_phone: motherPhone.trim(),
+            mother_nic: motherNic.trim().toUpperCase(),
+            father_name: fatherName.trim(),
+            father_phone: fatherPhone.trim(),
+            father_nic: fatherNic.trim().toUpperCase(),
+            address: address.trim()
+        });
 
-        res.status(201).json({
+        return res.status(201).json({
             success: true,
             message: "Child registered successfully!",
             child: {
-                childId,
-                childName: childName.trim(),
-                dateOfBirth: dateOfBirth.trim(),
-                gender,
-                classroom: classroom.trim(),
-                guardianName: guardianName.trim(),
-                parentEmail: normalizedEmail,
-                motherName: motherName.trim(),
-                motherPhone: motherPhone.trim(),
-                motherNic: motherNic.trim().toUpperCase(),
-                fatherName: fatherName.trim(),
-                fatherPhone: fatherPhone.trim(),
-                fatherNic: fatherNic.trim().toUpperCase(),
-                address: address.trim()
+                childId: child.child_id,
+                childName: child.child_name,
+                dateOfBirth: child.date_of_birth,
+                gender: child.gender,
+                classroom: child.classroom,
+                guardianName: child.guardian_name,
+                parentEmail: child.parent_email,
+                motherName: child.mother_name,
+                motherPhone: child.mother_phone,
+                motherNic: child.mother_nic,
+                fatherName: child.father_name,
+                fatherPhone: child.father_phone,
+                fatherNic: child.father_nic,
+                address: child.address
             }
         });
 
     } catch (error) {
         console.error("Child registration error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Child registration failed."
         });
@@ -153,38 +158,39 @@ router.post("/", verifyToken, adminOnly, (req, res) => {
 
 
 // GET ALL CHILDREN - ADMIN ONLY
-router.get("/", verifyToken, adminOnly, (req, res) => {
+router.get("/", verifyToken, adminOnly, async (req, res) => {
     try {
-        const children = db.prepare(`
-            SELECT
-                child_id AS childId,
-                child_name AS childName,
-                date_of_birth AS dateOfBirth,
-                gender,
-                classroom,
-                guardian_name AS guardianName,
-                parent_email AS parentEmail,
-                mother_name AS motherName,
-                mother_phone AS motherPhone,
-                mother_nic AS motherNic,
-                father_name AS fatherName,
-                father_phone AS fatherPhone,
-                father_nic AS fatherNic,
-                address,
-                created_at AS createdAt
-            FROM children
-            ORDER BY created_at DESC
-        `).all();
+        const children = await Child.find({})
+            .sort({ created_at: -1 })
+            .lean();
 
-        res.json({
+        const formattedChildren = children.map(child => ({
+            childId: child.child_id,
+            childName: child.child_name,
+            dateOfBirth: child.date_of_birth,
+            gender: child.gender,
+            classroom: child.classroom,
+            guardianName: child.guardian_name,
+            parentEmail: child.parent_email,
+            motherName: child.mother_name,
+            motherPhone: child.mother_phone,
+            motherNic: child.mother_nic,
+            fatherName: child.father_name,
+            fatherPhone: child.father_phone,
+            fatherNic: child.father_nic,
+            address: child.address,
+            createdAt: child.created_at
+        }));
+
+        return res.json({
             success: true,
-            children
+            children: formattedChildren
         });
 
     } catch (error) {
         console.error("Get children error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Failed to retrieve children."
         });
@@ -193,7 +199,7 @@ router.get("/", verifyToken, adminOnly, (req, res) => {
 
 
 // UPDATE CHILD DETAILS - ADMIN ONLY
-router.put("/:childId", verifyToken, adminOnly, (req, res) => {
+router.put("/:childId", verifyToken, adminOnly, async (req, res) => {
     try {
         const childId = req.params.childId;
 
@@ -235,7 +241,10 @@ router.put("/:childId", verifyToken, adminOnly, (req, res) => {
             });
         }
 
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth.trim())) {
+        if (
+            !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth.trim()) ||
+            Number.isNaN(Date.parse(dateOfBirth.trim()))
+        ) {
             return res.status(400).json({
                 success: false,
                 message: "Date of birth must use YYYY-MM-DD format."
@@ -269,68 +278,53 @@ router.put("/:childId", verifyToken, adminOnly, (req, res) => {
             });
         }
 
-        const existingChild = db.prepare(`
-            SELECT child_id FROM children WHERE child_id = ?
-        `).get(childId);
+        const normalizedEmail = parentEmail.trim().toLowerCase();
 
-        if (!existingChild) {
+        const parent = await Parent.findOne({
+            email: normalizedEmail
+        });
+
+        const updatedChild = await Child.findOneAndUpdate(
+            { child_id: childId },
+            {
+                $set: {
+                    child_name: childName.trim(),
+                    date_of_birth: dateOfBirth.trim(),
+                    gender,
+                    classroom: classroom.trim(),
+                    guardian_name: motherName.trim(),
+                    parent_email: normalizedEmail,
+                    parent_id: parent ? parent._id : null,
+                    legacy_parent_id: parent ? parent.legacy_id || null : null,
+                    mother_name: motherName.trim(),
+                    mother_phone: motherPhone.trim(),
+                    mother_nic: motherNic.trim().toUpperCase(),
+                    father_name: fatherName.trim(),
+                    father_phone: fatherPhone.trim(),
+                    father_nic: fatherNic.trim().toUpperCase(),
+                    address: address.trim()
+                }
+            },
+            { new: true, runValidators: true }
+        );
+
+        if (!updatedChild) {
             return res.status(404).json({
                 success: false,
                 message: "Child registration not found."
             });
         }
 
-        const normalizedEmail = parentEmail.trim().toLowerCase();
-
-        const parent = db.prepare(`
-            SELECT id FROM parents WHERE email = ?
-        `).get(normalizedEmail);
-
-        db.prepare(`
-            UPDATE children SET
-                child_name = ?,
-                date_of_birth = ?,
-                gender = ?,
-                classroom = ?,
-                guardian_name = ?,
-                parent_email = ?,
-                parent_id = ?,
-                mother_name = ?,
-                mother_phone = ?,
-                mother_nic = ?,
-                father_name = ?,
-                father_phone = ?,
-                father_nic = ?,
-                address = ?
-            WHERE child_id = ?
-        `).run(
-            childName.trim(),
-            dateOfBirth.trim(),
-            gender,
-            classroom.trim(),
-            motherName.trim(),
-            normalizedEmail,
-            parent ? parent.id : null,
-            motherName.trim(),
-            motherPhone.trim(),
-            motherNic.trim().toUpperCase(),
-            fatherName.trim(),
-            fatherPhone.trim(),
-            fatherNic.trim().toUpperCase(),
-            address.trim(),
-            childId
-        );
-
-        res.json({
+        return res.json({
             success: true,
             message: "Child details updated successfully!",
-            childId
+            childId: updatedChild.child_id
         });
 
     } catch (error) {
         console.error("Update child error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Failed to update child details."
         });
@@ -339,15 +333,11 @@ router.put("/:childId", verifyToken, adminOnly, (req, res) => {
 
 
 // DELETE CHILD REGISTRATION - ADMIN ONLY
-router.delete("/:childId", verifyToken, adminOnly, (req, res) => {
+router.delete("/:childId", verifyToken, adminOnly, async (req, res) => {
     try {
-        const childId = req.params.childId;
-
-        const child = db.prepare(`
-            SELECT child_id, child_name
-            FROM children
-            WHERE child_id = ?
-        `).get(childId);
+        const child = await Child.findOneAndDelete({
+            child_id: req.params.childId
+        });
 
         if (!child) {
             return res.status(404).json({
@@ -356,11 +346,7 @@ router.delete("/:childId", verifyToken, adminOnly, (req, res) => {
             });
         }
 
-        db.prepare(`
-            DELETE FROM children WHERE child_id = ?
-        `).run(childId);
-
-        res.json({
+        return res.json({
             success: true,
             message: "Child registration deleted successfully!",
             childId: child.child_id,
@@ -370,7 +356,7 @@ router.delete("/:childId", verifyToken, adminOnly, (req, res) => {
     } catch (error) {
         console.error("Delete child error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Failed to delete child registration."
         });

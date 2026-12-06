@@ -1,7 +1,6 @@
-
 const express = require("express");
-const { randomUUID } = require("crypto");
-const db = require("../database");
+const Schedule = require("../models/Schedule");
+const Staff = require("../models/Staff");
 
 const router = express.Router();
 
@@ -29,8 +28,10 @@ const isValidDate = (value) => {
 
 // VALIDATE TIME
 const isValidTime = (value) => {
-    return typeof value === "string" &&
-        /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim());
+    return (
+        typeof value === "string" &&
+        /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim())
+    );
 };
 
 // VALIDATE SCHEDULE DETAILS
@@ -72,58 +73,50 @@ const validateSchedule = ({
 };
 
 // CHECK OVERLAPPING SCHEDULES
-const hasScheduleConflict = (
+const hasScheduleConflict = async (
     staffId,
     scheduleDate,
     startTime,
     endTime,
     currentId = null
 ) => {
-    let query = `
-        SELECT id FROM schedules
-        WHERE staff_id = ?
-        AND schedule_date = ?
-        AND start_time < ?
-        AND end_time > ?
-    `;
-
-    const params = [
-        staffId,
-        scheduleDate,
-        endTime,
-        startTime
-    ];
+    const query = {
+        staff_id: staffId,
+        schedule_date: scheduleDate,
+        start_time: { $lt: endTime },
+        end_time: { $gt: startTime }
+    };
 
     if (currentId) {
-        query += " AND id != ?";
-        params.push(currentId);
+        query._id = { $ne: currentId };
     }
 
-    return db.prepare(query).get(...params);
+    return await Schedule.findOne(query);
 };
 
 // GET REGISTERED STAFF
-router.get("/staff", (req, res) => {
+router.get("/staff", async (req, res) => {
     try {
-        const staff = db.prepare(`
-            SELECT
-                id,
-                name,
-                employee_number AS employeeNumber,
-                position
-            FROM staff
-            ORDER BY name ASC
-        `).all();
+        const staff = await Staff.find()
+            .sort({ name: 1 })
+            .lean();
 
-        res.json({
+        const formattedStaff = staff.map((item) => ({
+            id: item.staff_id,
+            name: item.name,
+            employeeNumber: item.employee_number || item.employee_id || "",
+            position: item.position
+        }));
+
+        return res.json({
             success: true,
-            data: staff
+            data: formattedStaff
         });
 
     } catch (error) {
         console.error("Get schedule staff error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Failed to load staff members."
         });
@@ -131,33 +124,34 @@ router.get("/staff", (req, res) => {
 });
 
 // GET ALL SCHEDULES
-router.get("/", (req, res) => {
+router.get("/", async (req, res) => {
     try {
-        const schedules = db.prepare(`
-            SELECT
-                id,
-                staff_id AS staffId,
-                staff_name AS staffName,
-                classroom,
-                schedule,
-                schedule_date AS scheduleDate,
-                start_time AS startTime,
-                end_time AS endTime,
-                created_at AS createdAt
-            FROM schedules
-            ORDER BY schedule_date DESC, start_time ASC
-        `).all();
+        const schedules = await Schedule.find()
+            .sort({ schedule_date: -1, start_time: 1 })
+            .lean();
 
-        res.json({
+        const formattedSchedules = schedules.map((item) => ({
+            id: item._id.toString(),
+            staffId: item.staff_id,
+            staffName: item.staff_name,
+            classroom: item.classroom,
+            schedule: item.schedule,
+            scheduleDate: item.schedule_date,
+            startTime: item.start_time,
+            endTime: item.end_time,
+            createdAt: item.created_at
+        }));
+
+        return res.json({
             success: true,
-            count: schedules.length,
-            data: schedules
+            count: formattedSchedules.length,
+            data: formattedSchedules
         });
 
     } catch (error) {
         console.error("Get schedules error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Failed to load schedules."
         });
@@ -165,7 +159,7 @@ router.get("/", (req, res) => {
 });
 
 // ADD NEW SCHEDULE
-router.post("/", (req, res) => {
+router.post("/", async (req, res) => {
     try {
         const {
             staffId,
@@ -190,16 +184,15 @@ router.post("/", (req, res) => {
             });
         }
 
-        // CLEAN INPUT VALUES
         const cleanStaffId = staffId.trim();
         const cleanClassroom = classroom.trim();
         const cleanDate = scheduleDate.trim();
         const cleanStartTime = startTime.trim();
         const cleanEndTime = endTime.trim();
 
-        const staff = db.prepare(`
-            SELECT id, name FROM staff WHERE id = ?
-        `).get(cleanStaffId);
+        const staff = await Staff.findOne({
+            staff_id: cleanStaffId
+        });
 
         if (!staff) {
             return res.status(404).json({
@@ -208,53 +201,42 @@ router.post("/", (req, res) => {
             });
         }
 
-        if (hasScheduleConflict(
-            staff.id,
+        const conflict = await hasScheduleConflict(
+            staff.staff_id,
             cleanDate,
             cleanStartTime,
             cleanEndTime
-        )) {
+        );
+
+        if (conflict) {
             return res.status(409).json({
                 success: false,
                 message: "This staff member already has an overlapping schedule."
             });
         }
 
-        const id = randomUUID();
+        const newSchedule = await Schedule.create({
+            staff_id: staff.staff_id,
+            staff_name: staff.name,
+            classroom: cleanClassroom,
+            schedule: `${cleanStartTime} - ${cleanEndTime}`,
+            schedule_date: cleanDate,
+            start_time: cleanStartTime,
+            end_time: cleanEndTime
+        });
 
-        db.prepare(`
-            INSERT INTO schedules (
-                id,
-                staff_id,
-                staff_name,
-                classroom,
-                schedule,
-                schedule_date,
-                start_time,
-                end_time
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-            id,
-            staff.id,
-            staff.name,
-            cleanClassroom,
-            `${cleanStartTime} - ${cleanEndTime}`,
-            cleanDate,
-            cleanStartTime,
-            cleanEndTime
-        );
-
-        res.status(201).json({
+        return res.status(201).json({
             success: true,
             message: "Staff schedule saved successfully.",
-            data: { id }
+            data: {
+                id: newSchedule._id.toString()
+            }
         });
 
     } catch (error) {
         console.error("Schedule save error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Failed to save schedule."
         });
@@ -262,7 +244,7 @@ router.post("/", (req, res) => {
 });
 
 // UPDATE SCHEDULE
-router.put("/:id", (req, res) => {
+router.put("/:id", async (req, res) => {
     try {
         const {
             staffId,
@@ -293,9 +275,7 @@ router.put("/:id", (req, res) => {
         const cleanStartTime = startTime.trim();
         const cleanEndTime = endTime.trim();
 
-        const current = db.prepare(`
-            SELECT id FROM schedules WHERE id = ?
-        `).get(req.params.id);
+        const current = await Schedule.findById(req.params.id);
 
         if (!current) {
             return res.status(404).json({
@@ -304,9 +284,9 @@ router.put("/:id", (req, res) => {
             });
         }
 
-        const staff = db.prepare(`
-            SELECT id, name FROM staff WHERE id = ?
-        `).get(cleanStaffId);
+        const staff = await Staff.findOne({
+            staff_id: cleanStaffId
+        });
 
         if (!staff) {
             return res.status(404).json({
@@ -315,42 +295,32 @@ router.put("/:id", (req, res) => {
             });
         }
 
-        if (hasScheduleConflict(
-            staff.id,
+        const conflict = await hasScheduleConflict(
+            staff.staff_id,
             cleanDate,
             cleanStartTime,
             cleanEndTime,
-            req.params.id
-        )) {
+            current._id
+        );
+
+        if (conflict) {
             return res.status(409).json({
                 success: false,
                 message: "This staff member already has an overlapping schedule."
             });
         }
 
-        db.prepare(`
-            UPDATE schedules
-            SET
-                staff_id = ?,
-                staff_name = ?,
-                classroom = ?,
-                schedule = ?,
-                schedule_date = ?,
-                start_time = ?,
-                end_time = ?
-            WHERE id = ?
-        `).run(
-            staff.id,
-            staff.name,
-            cleanClassroom,
-            `${cleanStartTime} - ${cleanEndTime}`,
-            cleanDate,
-            cleanStartTime,
-            cleanEndTime,
-            req.params.id
-        );
+        current.staff_id = staff.staff_id;
+        current.staff_name = staff.name;
+        current.classroom = cleanClassroom;
+        current.schedule = `${cleanStartTime} - ${cleanEndTime}`;
+        current.schedule_date = cleanDate;
+        current.start_time = cleanStartTime;
+        current.end_time = cleanEndTime;
 
-        res.json({
+        await current.save();
+
+        return res.json({
             success: true,
             message: "Schedule updated successfully."
         });
@@ -358,7 +328,7 @@ router.put("/:id", (req, res) => {
     } catch (error) {
         console.error("Schedule update error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Failed to update schedule."
         });
@@ -366,20 +336,20 @@ router.put("/:id", (req, res) => {
 });
 
 // DELETE SCHEDULE
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
     try {
-        const result = db.prepare(`
-            DELETE FROM schedules WHERE id = ?
-        `).run(req.params.id);
+        const deletedSchedule = await Schedule.findByIdAndDelete(
+            req.params.id
+        );
 
-        if (result.changes === 0) {
+        if (!deletedSchedule) {
             return res.status(404).json({
                 success: false,
                 message: "Schedule not found."
             });
         }
 
-        res.json({
+        return res.json({
             success: true,
             message: "Schedule deleted successfully."
         });
@@ -387,7 +357,7 @@ router.delete("/:id", (req, res) => {
     } catch (error) {
         console.error("Schedule delete error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Failed to delete schedule."
         });

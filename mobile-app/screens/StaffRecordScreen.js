@@ -27,6 +27,11 @@ export default function StaffRecordScreen() {
     const [workStartDate, setWorkStartDate] = useState("");
     const [employmentStatus, setEmploymentStatus] = useState("Active");
 
+    // Teacher Login Details
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
+    const [confirmPassword, setConfirmPassword] = useState("");
+
     const [showDatePicker, setShowDatePicker] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -66,6 +71,11 @@ export default function StaffRecordScreen() {
         setAddress("");
         setWorkStartDate("");
         setEmploymentStatus("Active");
+
+        setEmail("");
+        setPassword("");
+        setConfirmPassword("");
+
         setEditingId(null);
         setShowDatePicker(false);
     };
@@ -85,6 +95,7 @@ export default function StaffRecordScreen() {
 
     // SAVE / UPDATE STAFF
     const handleSave = async () => {
+
         if (
             !name.trim() ||
             !employeeId.trim() ||
@@ -108,6 +119,46 @@ export default function StaffRecordScreen() {
             return;
         }
 
+        // Email validation
+        const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+        if (!email.trim() || !emailPattern.test(email.trim())) {
+            Alert.alert("Invalid Email", "Please enter a valid teacher login email.");
+            return;
+        }
+
+        // New staff must have a password
+        if (!editingId && !password) {
+            Alert.alert("Missing Password", "Please enter a teacher login password.");
+            return;
+        }
+
+        // Password validation when creating or changing password
+        if (password) {
+            const validPassword =
+                password.length >= 8 &&
+                /[A-Z]/.test(password) &&
+                /[a-z]/.test(password) &&
+                /[0-9]/.test(password) &&
+                /[^A-Za-z0-9]/.test(password);
+
+            if (!validPassword) {
+                Alert.alert(
+                    "Weak Password",
+                    "Password must contain at least 8 characters, uppercase, lowercase, a number and a special character."
+                );
+                return;
+            }
+
+            if (password !== confirmPassword) {
+                Alert.alert(
+                    "Password Mismatch",
+                    "Password and Confirm Password do not match."
+                );
+                return;
+            }
+        }
+
         setSaving(true);
 
         try {
@@ -128,7 +179,9 @@ export default function StaffRecordScreen() {
                     phone: phone.trim(),
                     address: address.trim(),
                     workStartDate,
-                    employmentStatus
+                    employmentStatus,
+                    email: email.trim().toLowerCase(),
+                    password: password
                 })
             });
 
@@ -142,7 +195,7 @@ export default function StaffRecordScreen() {
                 "Success",
                 editingId
                     ? "Staff record updated successfully!"
-                    : "Staff record saved successfully!"
+                    : "Staff record and teacher login account created successfully!"
             );
 
             clearForm();
@@ -165,9 +218,17 @@ export default function StaffRecordScreen() {
         setAddress(item.address || "");
         setWorkStartDate(item.workStartDate || "");
         setEmploymentStatus(item.employmentStatus || "Active");
+
+        setEmail(item.email || "");
+        setPassword("");
+        setConfirmPassword("");
+
         setEditingId(item.id);
 
-        Alert.alert("Edit Staff", "Staff details loaded. You can update the form.");
+        Alert.alert(
+            "Edit Staff",
+            "Staff details loaded. Enter a new password only if you want to change the current password."
+        );
     };
 
     // VIEW STAFF
@@ -181,7 +242,8 @@ export default function StaffRecordScreen() {
             `Phone: ${item.phone}\n\n` +
             `Address: ${item.address}\n\n` +
             `Work Start Date: ${item.workStartDate}\n\n` +
-            `Employment Status: ${item.employmentStatus}`
+            `Employment Status: ${item.employmentStatus}\n\n` +
+            `Login Email: ${item.email || "Not configured"}`
         );
     };
 
@@ -240,6 +302,10 @@ export default function StaffRecordScreen() {
 
             <Text style={styles.cardText}>
                 Phone: {item.phone}
+            </Text>
+
+            <Text style={styles.cardText}>
+                Login Email: {item.email || "Not configured"}
             </Text>
 
             <Text style={styles.cardText}>
@@ -391,6 +457,59 @@ export default function StaffRecordScreen() {
                 </TouchableOpacity>
             </View>
 
+            {/* TEACHER LOGIN DETAILS */}
+
+            <View style={styles.loginSection}>
+                <Text style={styles.loginSectionTitle}>
+                    Teacher Login Details
+                </Text>
+
+                <Text style={styles.loginDescription}>
+                    Create login credentials for the teacher to access the mobile application.
+                </Text>
+
+                <Text style={styles.label}>Teacher Login Email</Text>
+                <TextInput
+                    style={styles.input}
+                    placeholder="Enter teacher email"
+                    value={email}
+                    onChangeText={setEmail}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                />
+
+                <Text style={styles.label}>
+                    {editingId ? "New Password (Optional)" : "Login Password"}
+                </Text>
+                <TextInput
+                    style={styles.input}
+                    placeholder={
+                        editingId
+                            ? "Enter only if changing password"
+                            : "Create login password"
+                    }
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry
+                    autoCapitalize="none"
+                />
+
+                <Text style={styles.label}>Confirm Password</Text>
+                <TextInput
+                    style={styles.input}
+                    placeholder="Confirm login password"
+                    value={confirmPassword}
+                    onChangeText={setConfirmPassword}
+                    secureTextEntry
+                    autoCapitalize="none"
+                />
+
+                <Text style={styles.passwordHint}>
+                    Password must contain at least 8 characters, uppercase, lowercase, a number and a special character.
+                </Text>
+            </View>
+
             <TouchableOpacity
                 style={styles.saveButton}
                 onPress={handleSave}
@@ -448,15 +567,18 @@ export default function StaffRecordScreen() {
 }
 
 const styles = StyleSheet.create({
+
     container: {
         flex: 1,
         backgroundColor: "#f8fafc"
     },
+
     content: {
         padding: 20,
         paddingTop: 40,
         paddingBottom: 40
     },
+
     title: {
         fontSize: 25,
         fontWeight: "bold",
@@ -464,18 +586,21 @@ const styles = StyleSheet.create({
         color: "#1e293b",
         marginBottom: 25
     },
+
     sectionTitle: {
         fontSize: 19,
         fontWeight: "bold",
         color: "#1e293b",
         marginBottom: 15
     },
+
     label: {
         fontSize: 14,
         fontWeight: "600",
         color: "#334155",
         marginBottom: 7
     },
+
     input: {
         backgroundColor: "#fff",
         borderWidth: 1,
@@ -485,10 +610,12 @@ const styles = StyleSheet.create({
         marginBottom: 16,
         fontSize: 15
     },
+
     addressInput: {
         minHeight: 80,
         textAlignVertical: "top"
     },
+
     dateButton: {
         backgroundColor: "#fff",
         borderWidth: 1,
@@ -497,15 +624,18 @@ const styles = StyleSheet.create({
         borderRadius: 8,
         marginBottom: 16
     },
+
     dateText: {
         fontSize: 15,
         color: "#334155"
     },
+
     statusRow: {
         flexDirection: "row",
         gap: 12,
         marginBottom: 20
     },
+
     statusButton: {
         flex: 1,
         borderWidth: 1,
@@ -514,21 +644,57 @@ const styles = StyleSheet.create({
         borderRadius: 8,
         alignItems: "center"
     },
+
     activeSelected: {
         backgroundColor: "#15803d",
         borderColor: "#15803d"
     },
+
     inactiveSelected: {
         backgroundColor: "#dc2626",
         borderColor: "#dc2626"
     },
+
     statusText: {
         color: "#334155",
         fontWeight: "bold"
     },
+
     selectedText: {
         color: "#fff"
     },
+
+    loginSection: {
+        backgroundColor: "#eff6ff",
+        padding: 16,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: "#bfdbfe",
+        marginTop: 10,
+        marginBottom: 18
+    },
+
+    loginSectionTitle: {
+        fontSize: 18,
+        fontWeight: "bold",
+        color: "#1d4ed8",
+        marginBottom: 8
+    },
+
+    loginDescription: {
+        color: "#64748b",
+        fontSize: 13,
+        lineHeight: 19,
+        marginBottom: 18
+    },
+
+    passwordHint: {
+        fontSize: 12,
+        color: "#64748b",
+        lineHeight: 18,
+        marginBottom: 5
+    },
+
     saveButton: {
         backgroundColor: "#2563eb",
         padding: 15,
@@ -536,11 +702,13 @@ const styles = StyleSheet.create({
         alignItems: "center",
         marginTop: 5
     },
+
     saveButtonText: {
         color: "#fff",
         fontWeight: "bold",
         fontSize: 16
     },
+
     cancelButton: {
         backgroundColor: "#64748b",
         padding: 13,
@@ -548,16 +716,19 @@ const styles = StyleSheet.create({
         alignItems: "center",
         marginTop: 10
     },
+
     listHeader: {
         flexDirection: "row",
         justifyContent: "space-between",
         alignItems: "center",
         marginTop: 30
     },
+
     refreshText: {
         color: "#2563eb",
         fontWeight: "bold"
     },
+
     card: {
         backgroundColor: "#fff",
         padding: 16,
@@ -566,22 +737,26 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: "#e2e8f0"
     },
+
     cardName: {
         fontSize: 18,
         fontWeight: "bold",
         color: "#1e293b",
         marginBottom: 8
     },
+
     cardText: {
         fontSize: 14,
         color: "#475569",
         marginBottom: 6
     },
+
     buttonRow: {
         flexDirection: "row",
         gap: 8,
         marginTop: 12
     },
+
     viewButton: {
         flex: 1,
         backgroundColor: "#0d9488",
@@ -589,6 +764,7 @@ const styles = StyleSheet.create({
         borderRadius: 6,
         alignItems: "center"
     },
+
     editButton: {
         flex: 1,
         backgroundColor: "#2563eb",
@@ -596,6 +772,7 @@ const styles = StyleSheet.create({
         borderRadius: 6,
         alignItems: "center"
     },
+
     deleteButton: {
         flex: 1,
         backgroundColor: "#dc2626",
@@ -603,15 +780,18 @@ const styles = StyleSheet.create({
         borderRadius: 6,
         alignItems: "center"
     },
+
     buttonText: {
         color: "#fff",
         fontWeight: "bold"
     },
+
     emptyText: {
         textAlign: "center",
         color: "#64748b",
         padding: 20
     },
+
     loader: {
         marginTop: 20
     }

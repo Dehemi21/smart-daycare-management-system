@@ -1,114 +1,139 @@
 const express = require("express");
 const { randomUUID } = require("crypto");
-const db = require("../database");
+const Guardian = require("../models/Guardian");
 
 const router = express.Router();
 
-// GET ALL GUARDIANS
-router.get("/", (req, res) => {
+// GET ALL AUTHORIZED GUARDIANS
+router.get("/", async (req, res) => {
     try {
-        const guardians = db.prepare(`
-            SELECT
-                id,
-                name,
-                relationship,
-                phone,
-                created_at AS createdAt
-            FROM guardians
-            ORDER BY created_at DESC
-        `).all();
+        const guardians = await Guardian.find({})
+            .sort({ created_at: -1 })
+            .lean();
 
         res.json({
-            success: true,
-            count: guardians.length,
-            data: guardians
+            guardians: guardians.map(item => ({
+                id: item.legacy_id || item._id.toString(),
+                name: item.name,
+                relationship: item.relationship,
+                phone: item.phone
+            }))
         });
-
     } catch (error) {
-        console.error("Get guardians error:", error);
-
+        console.error("Guardian loading error:", error);
         res.status(500).json({
-            success: false,
             message: "Failed to load guardians."
         });
     }
 });
 
-// ADD NEW GUARDIAN
-router.post("/", (req, res) => {
+// ADD AUTHORIZED GUARDIAN
+router.post("/", async (req, res) => {
     try {
         const { name, relationship, phone } = req.body;
 
         if (!name || !relationship || !phone) {
             return res.status(400).json({
-                success: false,
-                message: "All guardian details are required."
+                message: "Please provide guardian name, relationship and phone."
             });
         }
 
-        const newGuardian = {
-            id: randomUUID(),
-            name: name.trim(),
-            relationship: relationship.trim(),
-            phone: phone.trim()
-        };
-
-        db.prepare(`
-            INSERT INTO guardians (
-                id,
-                name,
-                relationship,
-                phone
-            )
-            VALUES (?, ?, ?, ?)
-        `).run(
-            newGuardian.id,
-            newGuardian.name,
-            newGuardian.relationship,
-            newGuardian.phone
-        );
-
-        res.status(201).json({
-            success: true,
-            message: "Guardian added successfully.",
-            data: newGuardian
+        const guardian = await Guardian.create({
+            legacy_id: randomUUID(),
+            name: String(name).trim(),
+            relationship: String(relationship).trim(),
+            phone: String(phone).trim()
         });
 
+        res.status(201).json({
+            message: "Guardian added successfully!",
+            guardian: {
+                id: guardian.legacy_id,
+                name: guardian.name,
+                relationship: guardian.relationship,
+                phone: guardian.phone
+            }
+        });
     } catch (error) {
         console.error("Guardian add error:", error);
-
         res.status(500).json({
-            success: false,
             message: "Failed to add guardian."
         });
     }
 });
 
-// DELETE GUARDIAN
-router.delete("/:id", (req, res) => {
+// UPDATE AUTHORIZED GUARDIAN
+router.put("/:id", async (req, res) => {
     try {
-        const result = db.prepare(`
-            DELETE FROM guardians WHERE id = ?
-        `).run(req.params.id);
+        const { name, relationship, phone } = req.body;
 
-        if (result.changes === 0) {
+        if (!name || !relationship || !phone) {
+            return res.status(400).json({
+                message: "Please provide guardian name, relationship and phone."
+            });
+        }
+
+        const guardian = await Guardian.findOneAndUpdate(
+            {
+                $or: [
+                    { legacy_id: req.params.id },
+                    { _id: req.params.id.match(/^[0-9a-fA-F]{24}$/) ? req.params.id : null }
+                ]
+            },
+            {
+                name: String(name).trim(),
+                relationship: String(relationship).trim(),
+                phone: String(phone).trim()
+            },
+            { new: true, runValidators: true }
+        );
+
+        if (!guardian) {
             return res.status(404).json({
-                success: false,
                 message: "Guardian not found."
             });
         }
 
         res.json({
-            success: true,
-            message: "Guardian removed successfully."
+            message: "Guardian updated successfully!",
+            guardian: {
+                id: guardian.legacy_id || guardian._id.toString(),
+                name: guardian.name,
+                relationship: guardian.relationship,
+                phone: guardian.phone
+            }
+        });
+    } catch (error) {
+        console.error("Guardian update error:", error);
+        res.status(500).json({
+            message: "Failed to update guardian."
+        });
+    }
+});
+
+// DELETE AUTHORIZED GUARDIAN
+router.delete("/:id", async (req, res) => {
+    try {
+        const guardian = await Guardian.findOneAndDelete({
+            $or: [
+                { legacy_id: req.params.id },
+                { _id: req.params.id.match(/^[0-9a-fA-F]{24}$/) ? req.params.id : null }
+            ]
         });
 
+        if (!guardian) {
+            return res.status(404).json({
+                message: "Guardian not found."
+            });
+        }
+
+        res.json({
+            message: "Guardian deleted successfully!"
+        });
     } catch (error) {
         console.error("Guardian delete error:", error);
-
         res.status(500).json({
-            success: false,
-            message: "Failed to remove guardian."
+            message: "Failed to delete guardian."
         });
     }
 });

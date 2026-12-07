@@ -16,7 +16,7 @@ import {
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system/legacy";
 
-const API_URL = "http://192.168.1.200:3000";
+const API_URL = "https://smart-daycare-management-system-production.up.railway.app";
 
 export default function DailyActivityScreen({ navigation, route }) {
 

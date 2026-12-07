@@ -12,7 +12,7 @@ import {
     RefreshControl
 } from "react-native";
 
-const API_URL = "http://192.168.1.200:3000";
+const API_URL = "https://smart-daycare-management-system-production.up.railway.app";
 
 export default function PickupVerificationScreen({ navigation, route }) {
     const token = route.params?.token;

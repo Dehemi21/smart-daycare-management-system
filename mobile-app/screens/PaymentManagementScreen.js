@@ -15,7 +15,7 @@ import {
 
 import DateTimePicker from "@react-native-community/datetimepicker";
 
-const API_URL = "http://192.168.1.200:3000";
+const API_URL = "https://smart-daycare-management-system-production.up.railway.app";
 
 const formatDate = (date) => {
     const year = date.getFullYear();

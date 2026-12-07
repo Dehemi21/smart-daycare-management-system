@@ -4,6 +4,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
 const Parent = require("../models/Parent");
+const Child = require("../models/Child");
 const Admin = require("../models/Admin");
 const Staff = require("../models/Staff");
 
@@ -28,6 +29,29 @@ function isDuplicateKey(error) {
 
 function getPublicId(document) {
     return document.legacy_id || document._id.toString();
+}
+
+// Link children to the matching Parent account using email
+async function linkParentChildren(parent) {
+    const normalizedEmail = parent.email.trim().toLowerCase();
+
+    const result = await Child.updateMany(
+        {
+            parent_email: normalizedEmail
+        },
+        {
+            $set: {
+                parent_id: parent._id,
+                legacy_parent_id: parent.legacy_id || null
+            }
+        }
+    );
+
+    console.log(
+        `Parent-child linking completed for ${normalizedEmail}. Matched: ${result.matchedCount}, Updated: ${result.modifiedCount}`
+    );
+
+    return result;
 }
 
 // ===============================
@@ -66,11 +90,14 @@ router.post("/register", async (req, res) => {
 
         const passwordHash = await bcrypt.hash(password, 12);
 
-        await Parent.create({
+        const newParent = await Parent.create({
             full_name: fullName.trim(),
             email: normalizedEmail,
             password_hash: passwordHash
         });
+
+        // Automatically link children created by Admin
+        await linkParentChildren(newParent);
 
         return res.status(201).json({
             success: true,
@@ -138,6 +165,9 @@ router.post("/login", async (req, res) => {
                 message: "Invalid email or password."
             });
         }
+
+        // Also link children for parents who registered before this update
+        await linkParentChildren(parent);
 
         const parentId = getPublicId(parent);
 

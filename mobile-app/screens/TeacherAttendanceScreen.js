@@ -1,5 +1,5 @@
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
     View,
     Text,
@@ -12,6 +12,16 @@ import {
 
 const API_URL = "http://192.168.1.200:3000";
 
+const getTodayDate = () => {
+    const today = new Date();
+
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, "0");
+    const day = String(today.getDate()).padStart(2, "0");
+
+    return `${year}-${month}-${day}`;
+};
+
 const initialChildren = [
     { id: "1", name: "Amaya Perera", status: "Present" },
     { id: "2", name: "Kavindu Silva", status: "Present" },
@@ -22,6 +32,69 @@ const initialChildren = [
 export default function TeacherAttendanceScreen({ navigation }) {
     const [children, setChildren] = useState(initialChildren);
     const [saving, setSaving] = useState(false);
+    const [loading, setLoading] = useState(true);
+
+    const attendanceDate = getTodayDate();
+
+    // LOAD SAVED ATTENDANCE FROM DATABASE
+    const loadAttendance = useCallback(async () => {
+        try {
+            setLoading(true);
+
+            const response = await fetch(
+                `${API_URL}/api/attendance/date/${attendanceDate}`,
+                {
+                    method: "GET",
+                    headers: {
+                        "bypass-tunnel-reminder": "true"
+                    }
+                }
+            );
+
+            const responseText = await response.text();
+
+            console.log("ATTENDANCE LOAD STATUS:", response.status);
+            console.log("ATTENDANCE LOAD RESPONSE:", responseText);
+
+            if (!response.ok) {
+                throw new Error("Unable to load saved attendance.");
+            }
+
+            const data = responseText ? JSON.parse(responseText) : {};
+
+            const savedRecords = data.attendance || [];
+
+            if (savedRecords.length > 0) {
+                setChildren(
+                    initialChildren.map(child => {
+                        const savedRecord = savedRecords.find(
+                            record => String(record.childId) === String(child.id)
+                        );
+
+                        return savedRecord
+                            ? { ...child, status: savedRecord.status }
+                            : child;
+                    })
+                );
+            } else {
+                setChildren(initialChildren);
+            }
+
+        } catch (error) {
+            console.log("Attendance loading error:", error);
+
+            Alert.alert(
+                "Loading Error",
+                "Could not load saved attendance. Please check your connection."
+            );
+        } finally {
+            setLoading(false);
+        }
+    }, [attendanceDate]);
+
+    useEffect(() => {
+        loadAttendance();
+    }, [loadAttendance]);
 
     const updateStatus = (id, status) => {
         setChildren(previous =>
@@ -31,41 +104,58 @@ export default function TeacherAttendanceScreen({ navigation }) {
         );
     };
 
+    // SAVE ATTENDANCE TO DATABASE
     const saveAttendance = async () => {
         try {
             setSaving(true);
 
-            const response = await fetch(`${API_URL}/api/attendance/save`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    records: children.map(child => ({
-                        childId: child.id,
-                        childName: child.name,
-                        status: child.status
-                    }))
-                })
-            });
+            const requestBody = {
+                date: attendanceDate,
+                records: children.map(child => ({
+                    childId: child.id,
+                    childName: child.name,
+                    status: child.status
+                }))
+            };
 
-            const data = await response.json();
+            console.log("ATTENDANCE REQUEST:", requestBody);
 
-            if (!response.ok) {
-                throw new Error(data.message || "Attendance save failed.");
+            const response = await fetch(
+                `${API_URL}/api/attendance/save`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "bypass-tunnel-reminder": "true"
+                    },
+                    body: JSON.stringify(requestBody)
+                }
+            );
+
+            const responseText = await response.text();
+
+            console.log("ATTENDANCE STATUS:", response.status);
+            console.log("ATTENDANCE RESPONSE:", responseText);
+
+            const data = responseText ? JSON.parse(responseText) : {};
+
+            if (!response.ok || data.success === false) {
+                throw new Error(
+                    data.message || "Attendance save failed."
+                );
             }
 
             Alert.alert(
                 "Success",
-                "Attendance marked and saved successfully!"
+                "Attendance saved successfully!"
             );
 
         } catch (error) {
             console.log("Attendance error:", error);
 
             Alert.alert(
-                "Error",
-                "Could not save attendance. Please check the backend connection."
+                "Attendance Error",
+                error.message || "Could not save attendance."
             );
         } finally {
             setSaving(false);
@@ -88,10 +178,12 @@ export default function TeacherAttendanceScreen({ navigation }) {
                         ]}
                         onPress={() => updateStatus(item.id, status)}
                     >
-                        <Text style={[
-                            styles.statusText,
-                            item.status === status && styles.selectedText
-                        ]}>
+                        <Text
+                            style={[
+                                styles.statusText,
+                                item.status === status && styles.selectedText
+                            ]}
+                        >
                             {status}
                         </Text>
                     </TouchableOpacity>
@@ -114,44 +206,59 @@ export default function TeacherAttendanceScreen({ navigation }) {
                 Mark children's attendance
             </Text>
 
-            <View style={styles.summary}>
-                <Text style={styles.summaryText}>
-                    Total Children: {children.length}
-                </Text>
+            <Text style={styles.dateText}>
+                Attendance Date: {attendanceDate}
+            </Text>
 
-                <Text style={styles.summaryText}>
-                    Present: {children.filter(c => c.status === "Present").length}
-                </Text>
-
-                <Text style={styles.summaryText}>
-                    Absent: {children.filter(c => c.status === "Absent").length}
-                </Text>
-
-                <Text style={styles.summaryText}>
-                    Late: {children.filter(c => c.status === "Late").length}
-                </Text>
-            </View>
-
-            <FlatList
-                data={children}
-                keyExtractor={item => item.id}
-                renderItem={renderChild}
-                showsVerticalScrollIndicator={false}
-            />
-
-            <TouchableOpacity
-                style={styles.saveButton}
-                onPress={saveAttendance}
-                disabled={saving}
-            >
-                {saving ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                    <Text style={styles.saveButtonText}>
-                        Save Attendance
+            {loading ? (
+                <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color="#245DA8" />
+                    <Text style={styles.loadingText}>
+                        Loading saved attendance...
                     </Text>
-                )}
-            </TouchableOpacity>
+                </View>
+            ) : (
+                <>
+                    <View style={styles.summary}>
+                        <Text style={styles.summaryText}>
+                            Total Children: {children.length}
+                        </Text>
+
+                        <Text style={styles.summaryText}>
+                            Present: {children.filter(c => c.status === "Present").length}
+                        </Text>
+
+                        <Text style={styles.summaryText}>
+                            Absent: {children.filter(c => c.status === "Absent").length}
+                        </Text>
+
+                        <Text style={styles.summaryText}>
+                            Late: {children.filter(c => c.status === "Late").length}
+                        </Text>
+                    </View>
+
+                    <FlatList
+                        data={children}
+                        keyExtractor={item => item.id}
+                        renderItem={renderChild}
+                        showsVerticalScrollIndicator={false}
+                    />
+
+                    <TouchableOpacity
+                        style={styles.saveButton}
+                        onPress={saveAttendance}
+                        disabled={saving}
+                    >
+                        {saving ? (
+                            <ActivityIndicator color="#FFFFFF" />
+                        ) : (
+                            <Text style={styles.saveButtonText}>
+                                Save Attendance
+                            </Text>
+                        )}
+                    </TouchableOpacity>
+                </>
+            )}
 
             <TouchableOpacity
                 style={styles.backButton}
@@ -187,7 +294,13 @@ const styles = StyleSheet.create({
         fontSize: 15,
         color: "#777",
         marginTop: 6,
-        marginBottom: 20
+        marginBottom: 10
+    },
+    dateText: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#2878B5",
+        marginBottom: 15
     },
     summary: {
         backgroundColor: "#E3EDFA",
@@ -254,5 +367,15 @@ const styles = StyleSheet.create({
     backButtonText: {
         color: "#2878B5",
         fontWeight: "bold"
+    },
+    loadingContainer: {
+        flex: 1,
+        justifyContent: "center",
+        alignItems: "center"
+    },
+    loadingText: {
+        marginTop: 12,
+        color: "#173B68",
+        fontSize: 14
     }
 });

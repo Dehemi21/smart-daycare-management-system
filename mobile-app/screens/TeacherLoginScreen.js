@@ -36,7 +36,8 @@ export default function TeacherLoginScreen({ navigation }) {
                 {
                     method: "POST",
                     headers: {
-                        "Content-Type": "application/json"
+                        "Content-Type": "application/json",
+                        "bypass-tunnel-reminder": "true"
                     },
                     body: JSON.stringify({
                         email: email.trim().toLowerCase(),
@@ -45,7 +46,20 @@ export default function TeacherLoginScreen({ navigation }) {
                 }
             );
 
-            const result = await response.json();
+            const responseText = await response.text();
+
+            console.log("TEACHER LOGIN STATUS:", response.status);
+            console.log("TEACHER LOGIN RESPONSE:", responseText);
+
+            let result;
+
+            try {
+                result = JSON.parse(responseText);
+            } catch (parseError) {
+                throw new Error(
+                    "Server returned an invalid response. Please check the server connection."
+                );
+            }
 
             if (!response.ok || !result.success) {
                 Alert.alert(
@@ -65,8 +79,10 @@ export default function TeacherLoginScreen({ navigation }) {
 
             Alert.alert(
                 "Connection Error",
-                "Unable to connect to the server. Please check your internet connection and try again."
+                error.message ||
+                "Unable to connect to the server. Please try again."
             );
+
         } finally {
             setLoading(false);
         }

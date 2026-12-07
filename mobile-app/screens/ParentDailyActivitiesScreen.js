@@ -14,25 +14,49 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 
 const API_URL = "http://192.168.1.200:3000";
-const CHILD_ID = "1";
 
-export default function ParentDailyActivitiesScreen({ navigation }) {
+export default function ParentDailyActivitiesScreen({ navigation, route }) {
+
+    // Get Parent login token
+    const token = route?.params?.token;
 
     const [activities, setActivities] = useState([]);
     const [loading, setLoading] = useState(true);
 
-    const loadActivities = async () => {
+    const loadActivities = useCallback(async () => {
+
+        if (!token) {
+            setActivities([]);
+            setLoading(false);
+
+            Alert.alert(
+                "Login Required",
+                "Parent login token is missing. Please login again."
+            );
+
+            return;
+        }
+
         try {
             setLoading(true);
 
             const response = await fetch(
-                `${API_URL}/api/daily-activities/child/${CHILD_ID}`
+                `${API_URL}/api/daily-activities/parent`,
+                {
+                    method: "GET",
+                    headers: {
+                        "Authorization": `Bearer ${token}`,
+                        "Content-Type": "application/json"
+                    }
+                }
             );
 
             const result = await response.json();
 
             if (!response.ok) {
-                throw new Error("Unable to load activities");
+                throw new Error(
+                    result.message || "Unable to load activities"
+                );
             }
 
             setActivities(result.activities || []);
@@ -42,18 +66,19 @@ export default function ParentDailyActivitiesScreen({ navigation }) {
 
             Alert.alert(
                 "Error",
-                "Could not load daily activities. Please try again."
+                error.message || "Could not load daily activities. Please try again."
             );
 
         } finally {
             setLoading(false);
         }
-    };
+
+    }, [token]);
 
     useFocusEffect(
         useCallback(() => {
             loadActivities();
-        }, [])
+        }, [loadActivities])
     );
 
     return (
@@ -82,6 +107,7 @@ export default function ParentDailyActivitiesScreen({ navigation }) {
                 <TouchableOpacity
                     style={styles.refreshButton}
                     onPress={loadActivities}
+                    disabled={loading}
                 >
                     <Text style={styles.refreshText}>
                         Refresh Activities
@@ -100,8 +126,11 @@ export default function ParentDailyActivitiesScreen({ navigation }) {
                         </Text>
                     </View>
                 ) : (
-                    activities.map((item) => (
-                        <View key={item.id} style={styles.card}>
+                    activities.map((item, index) => (
+                        <View
+                            key={item.id || index}
+                            style={styles.card}
+                        >
 
                             <Text style={styles.activityType}>
                                 {item.activityType}
@@ -114,14 +143,18 @@ export default function ParentDailyActivitiesScreen({ navigation }) {
                             {item.photo && (
                                 <Image
                                     source={{
-                                        uri: `${API_URL}${item.photo}`
+                                        uri: item.photo.startsWith("http")
+                                            ? item.photo
+                                            : `${API_URL}${item.photo}`
                                     }}
                                     style={styles.photo}
                                 />
                             )}
 
                             <Text style={styles.date}>
-                                {new Date(item.createdAt).toLocaleString()}
+                                {item.createdAt
+                                    ? new Date(item.createdAt).toLocaleString()
+                                    : ""}
                             </Text>
 
                         </View>

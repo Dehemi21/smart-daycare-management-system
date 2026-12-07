@@ -1,5 +1,5 @@
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 import {
     View,
@@ -9,15 +9,18 @@ import {
     StyleSheet,
     ScrollView,
     Alert,
-    Image
+    Image,
+    ActivityIndicator
 } from "react-native";
 
 import * as ImagePicker from "expo-image-picker";
-import { File } from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 
 const API_URL = "http://192.168.1.200:3000";
 
-export default function DailyActivityScreen({ navigation }) {
+export default function DailyActivityScreen({ navigation, route }) {
+
+    const token = route?.params?.token;
 
     const [meal, setMeal] = useState("");
     const [nap, setNap] = useState("");
@@ -27,11 +30,65 @@ export default function DailyActivityScreen({ navigation }) {
     const [napPhoto, setNapPhoto] = useState(null);
     const [learningPhoto, setLearningPhoto] = useState(null);
 
+    const [children, setChildren] = useState([]);
+    const [selectedChild, setSelectedChild] = useState(null);
+
+    const [dropdownVisible, setDropdownVisible] = useState(false);
+    const [loadingChildren, setLoadingChildren] = useState(true);
     const [uploading, setUploading] = useState(false);
+
+    // Load children from backend
+    useEffect(() => {
+        fetchChildren();
+    }, []);
+
+    const fetchChildren = async () => {
+        try {
+            setLoadingChildren(true);
+
+            if (!token) {
+                throw new Error("Teacher login token was not found. Please login again.");
+            }
+
+            const response = await fetch(
+                `${API_URL}/api/children`,
+                {
+                    method: "GET",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json"
+                    }
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data.message || "Failed to load children."
+                );
+            }
+
+            const childList = data.children || [];
+
+            setChildren(childList);
+
+            console.log("CHILDREN LOADED:", childList);
+
+        } catch (error) {
+            console.log("LOAD CHILDREN ERROR:", error);
+
+            Alert.alert(
+                "Children Loading Error",
+                error.message
+            );
+        } finally {
+            setLoadingChildren(false);
+        }
+    };
 
     // Select Photo
     const pickImage = async (setPhoto) => {
-
         try {
             const permission =
                 await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -48,11 +105,11 @@ export default function DailyActivityScreen({ navigation }) {
                 await ImagePicker.launchImageLibraryAsync({
                     mediaTypes: ["images"],
                     allowsEditing: true,
-                    quality: 0.8,
+                    quality: 0.7,
                 });
 
             if (!result.canceled && result.assets.length > 0) {
-                setPhoto(result.assets[0].uri);
+                setPhoto(result.assets[0]);
             }
 
         } catch (error) {
@@ -64,43 +121,138 @@ export default function DailyActivityScreen({ navigation }) {
     const uploadActivity = async (
         activityType,
         description,
-        photoUri
+        photo
     ) => {
 
-        const formData = new FormData();
+        const url = `${API_URL}/api/daily-activities/upload`;
 
-        formData.append("childId", "1");
-        formData.append("activityType", activityType);
-        formData.append("description", description);
+        const childId = selectedChild.childId;
 
-        if (photoUri) {
+        if (photo) {
 
-            const photoFile = new File(photoUri);
+            console.log("ACTIVITY UPLOAD START:", activityType);
+            console.log("SELECTED CHILD ID:", childId);
+            console.log("PHOTO SELECTED:", photo.uri);
 
-            formData.append("photo", photoFile);
-        }
+            const result = await FileSystem.uploadAsync(
+                url,
+                photo.uri,
+                {
+                    httpMethod: "POST",
 
-        const response = await fetch(
-            `${API_URL}/api/daily-activities/upload`,
-            {
-                method: "POST",
-                body: formData,
-            }
-        );
+                    uploadType:
+                        FileSystem.FileSystemUploadType.MULTIPART,
 
-        const result = await response.json();
+                    fieldName: "photo",
 
-        if (!response.ok) {
-            throw new Error(
-                result.message || "Upload failed"
+                    mimeType: photo.mimeType || "image/jpeg",
+
+                    parameters: {
+                        childId: String(childId),
+                        activityType: activityType,
+                        description: description
+                    },
+
+                    headers: {
+                        "bypass-tunnel-reminder": "true"
+                    }
+                }
             );
-        }
 
-        return result;
+            console.log(
+                "ACTIVITY UPLOAD STATUS:",
+                activityType,
+                result.status
+            );
+
+            console.log(
+                "ACTIVITY UPLOAD RESPONSE:",
+                result.body
+            );
+
+            let data = {};
+
+            try {
+                data = result.body
+                    ? JSON.parse(result.body)
+                    : {};
+            } catch (error) {
+                throw new Error(
+                    `Invalid server response (${result.status}).`
+                );
+            }
+
+            if (result.status < 200 || result.status >= 300) {
+                throw new Error(
+                    data.message || `Upload failed: ${result.status}`
+                );
+            }
+
+            return data;
+
+        } else {
+
+            const formData = new FormData();
+
+            formData.append("childId", String(childId));
+            formData.append("activityType", activityType);
+            formData.append("description", description);
+
+            const response = await fetch(url, {
+                method: "POST",
+
+                headers: {
+                    "bypass-tunnel-reminder": "true"
+                },
+
+                body: formData
+            });
+
+            const responseText = await response.text();
+
+            console.log(
+                "ACTIVITY UPLOAD STATUS:",
+                activityType,
+                response.status
+            );
+
+            console.log(
+                "ACTIVITY UPLOAD RESPONSE:",
+                responseText
+            );
+
+            let data = {};
+
+            try {
+                data = responseText
+                    ? JSON.parse(responseText)
+                    : {};
+            } catch (error) {
+                throw new Error(
+                    `Invalid server response (${response.status}).`
+                );
+            }
+
+            if (!response.ok) {
+                throw new Error(
+                    data.message || "Upload failed."
+                );
+            }
+
+            return data;
+        }
     };
 
     // Save All Activities
     const handleSave = async () => {
+
+        if (!selectedChild) {
+            Alert.alert(
+                "Select Child",
+                "Please select a child before saving activities."
+            );
+            return;
+        }
 
         if (
             !meal.trim() ||
@@ -138,7 +290,7 @@ export default function DailyActivityScreen({ navigation }) {
 
             Alert.alert(
                 "Success",
-                "Daily activities uploaded successfully!"
+                `Daily activities uploaded successfully for ${selectedChild.childName}!`
             );
 
             setMeal("");
@@ -150,6 +302,8 @@ export default function DailyActivityScreen({ navigation }) {
             setLearningPhoto(null);
 
         } catch (error) {
+
+            console.log("DAILY ACTIVITY ERROR:", error);
 
             Alert.alert(
                 "Upload Failed",
@@ -176,7 +330,7 @@ export default function DailyActivityScreen({ navigation }) {
 
             {photo && (
                 <Image
-                    source={{ uri: photo }}
+                    source={{ uri: photo.uri }}
                     style={styles.preview}
                 />
             )}
@@ -196,7 +350,10 @@ export default function DailyActivityScreen({ navigation }) {
 
     return (
 
-        <ScrollView style={styles.container}>
+        <ScrollView
+            style={styles.container}
+            keyboardShouldPersistTaps="handled"
+        >
 
             <View style={styles.header}>
 
@@ -221,6 +378,101 @@ export default function DailyActivityScreen({ navigation }) {
                 </Text>
 
                 <View style={styles.card}>
+
+                    {/* Select Child */}
+
+                    <Text style={styles.label}>
+                        Select Child
+                    </Text>
+
+                    {loadingChildren ? (
+
+                        <View style={styles.loadingContainer}>
+                            <ActivityIndicator
+                                size="small"
+                                color="#2563EB"
+                            />
+
+                            <Text style={styles.loadingText}>
+                                Loading children...
+                            </Text>
+                        </View>
+
+                    ) : (
+
+                        <>
+                            <TouchableOpacity
+                                style={styles.dropdownButton}
+                                onPress={() =>
+                                    setDropdownVisible(!dropdownVisible)
+                                }
+                                disabled={uploading}
+                            >
+                                <Text
+                                    style={[
+                                        styles.dropdownText,
+                                        !selectedChild && styles.placeholderText
+                                    ]}
+                                >
+                                    {selectedChild
+                                        ? selectedChild.childName
+                                        : "Choose a child"}
+                                </Text>
+
+                                <Text style={styles.dropdownArrow}>
+                                    {dropdownVisible ? "▲" : "▼"}
+                                </Text>
+                            </TouchableOpacity>
+
+                            {dropdownVisible && (
+
+                                <View style={styles.dropdownList}>
+
+                                    {children.length === 0 ? (
+
+                                        <Text style={styles.emptyText}>
+                                            No children available.
+                                        </Text>
+
+                                    ) : (
+
+                                        children.map((child, index) => (
+
+                                            <TouchableOpacity
+                                                key={
+                                                    child.childId ||
+                                                    child._id ||
+                                                    index
+                                                }
+                                                style={styles.dropdownItem}
+                                                onPress={() => {
+                                                    setSelectedChild(child);
+                                                    setDropdownVisible(false);
+                                                }}
+                                            >
+                                                <Text style={styles.childName}>
+                                                    {child.childName}
+                                                </Text>
+
+                                                {child.classroom && (
+                                                    <Text style={styles.classroomText}>
+                                                        {child.classroom}
+                                                    </Text>
+                                                )}
+
+                                            </TouchableOpacity>
+
+                                        ))
+
+                                    )}
+
+                                </View>
+
+                            )}
+                        </>
+                    )}
+
+                    <View style={styles.separator} />
 
                     {/* Meal Details */}
 
@@ -294,10 +546,12 @@ export default function DailyActivityScreen({ navigation }) {
                             uploading && styles.disabledButton
                         ]}
                         onPress={handleSave}
-                        disabled={uploading}
+                        disabled={uploading || loadingChildren}
                     >
                         <Text style={styles.buttonText}>
-                            {uploading ? "Uploading..." : "Save Activity"}
+                            {uploading
+                                ? "Uploading..."
+                                : "Save Activity"}
                         </Text>
                     </TouchableOpacity>
 
@@ -322,7 +576,6 @@ export default function DailyActivityScreen({ navigation }) {
 }
 
 // Styles
-
 const styles = StyleSheet.create({
 
     container: {
@@ -389,6 +642,79 @@ const styles = StyleSheet.create({
         minHeight: 50,
         textAlignVertical: "top",
         marginBottom: 10
+    },
+
+    loadingContainer: {
+        flexDirection: "row",
+        alignItems: "center",
+        padding: 15,
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        borderRadius: 9
+    },
+
+    loadingText: {
+        marginLeft: 10,
+        color: "#64748B",
+        fontSize: 14
+    },
+
+    dropdownButton: {
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        borderRadius: 9,
+        padding: 14,
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        backgroundColor: "#FFFFFF"
+    },
+
+    dropdownText: {
+        fontSize: 15,
+        color: "#334155"
+    },
+
+    placeholderText: {
+        color: "#94A3B8"
+    },
+
+    dropdownArrow: {
+        color: "#2563EB",
+        fontSize: 14
+    },
+
+    dropdownList: {
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        borderRadius: 9,
+        marginTop: 5,
+        overflow: "hidden"
+    },
+
+    dropdownItem: {
+        padding: 13,
+        borderBottomWidth: 1,
+        borderBottomColor: "#E2E8F0",
+        backgroundColor: "#FFFFFF"
+    },
+
+    childName: {
+        fontSize: 15,
+        color: "#1E293B",
+        fontWeight: "bold"
+    },
+
+    classroomText: {
+        fontSize: 12,
+        color: "#64748B",
+        marginTop: 3
+    },
+
+    emptyText: {
+        padding: 15,
+        color: "#64748B",
+        textAlign: "center"
     },
 
     photoSection: {

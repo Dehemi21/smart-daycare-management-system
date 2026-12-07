@@ -1,3 +1,4 @@
+
 const express = require("express");
 const multer = require("multer");
 const path = require("path");
@@ -6,6 +7,11 @@ const { randomUUID } = require("crypto");
 
 const DailyActivity = require("../models/DailyActivity");
 const Child = require("../models/Child");
+
+const {
+    verifyToken,
+    parentOnly
+} = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
@@ -48,7 +54,10 @@ const upload = multer({
     }
 });
 
-// Upload Daily Activity
+// ===============================
+// UPLOAD DAILY ACTIVITY
+// ===============================
+
 router.post("/upload", upload.single("photo"), async (req, res) => {
     try {
         const { childId, activityType, description } = req.body;
@@ -112,16 +121,92 @@ router.post("/upload", upload.single("photo"), async (req, res) => {
     }
 });
 
-// Get activities for a child
-router.get("/child/:childId", async (req, res) => {
+// ===============================
+// GET ACTIVITIES FOR LOGGED-IN PARENT
+// ===============================
+
+router.get("/parent", verifyToken, parentOnly, async (req, res) => {
     try {
+        const parentMongoId = req.user.mongoId;
+
+        if (!parentMongoId) {
+            return res.status(401).json({
+                message: "Invalid parent account information."
+            });
+        }
+
+        // Find children linked to this Parent account
+        const children = await Child.find({
+            parent_id: parentMongoId
+        })
+            .select("child_id child_name")
+            .lean();
+
+        if (children.length === 0) {
+            return res.json({
+                activities: [],
+                message: "No children are linked to this parent account yet."
+            });
+        }
+
+        const childIds = children.map(child => child.child_id);
+
+        const childNameMap = {};
+
+        children.forEach(child => {
+            childNameMap[child.child_id] = child.child_name;
+        });
+
+        // Get activities only for linked children
+        const childActivities = await DailyActivity.find({
+            child_id: { $in: childIds }
+        })
+            .sort({ created_at: -1 })
+            .lean();
+
+        const formattedActivities = childActivities.map(item => ({
+            id: item.legacy_id || item._id.toString(),
+            childId: item.child_id,
+            childName: childNameMap[item.child_id] || "",
+            activityType: item.activity_type,
+            description: item.description,
+            photo: item.photo || null,
+            createdAt: item.created_at
+        }));
+
+        return res.json({
+            activities: formattedActivities
+        });
+
+    } catch (error) {
+        console.error("Get parent activities error:", error);
+
+        return res.status(500).json({
+            message: "Failed to retrieve parent daily activities."
+        });
+    }
+});
+
+// ===============================
+// GET ACTIVITIES FOR A SPECIFIC CHILD
+// ADMIN / TEACHER ONLY
+// ===============================
+
+router.get("/child/:childId", verifyToken, async (req, res) => {
+    try {
+        if (!["admin", "teacher"].includes(req.user.role)) {
+            return res.status(403).json({
+                message: "You are not authorized to access this resource."
+            });
+        }
+
         const childActivities = await DailyActivity.find({
             child_id: String(req.params.childId)
         })
             .sort({ created_at: -1 })
             .lean();
 
-        const formattedActivities = childActivities.map((item) => ({
+        const formattedActivities = childActivities.map(item => ({
             id: item.legacy_id || item._id.toString(),
             childId: item.child_id,
             activityType: item.activity_type,

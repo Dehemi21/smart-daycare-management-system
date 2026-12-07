@@ -8,7 +8,10 @@ import {
     ScrollView
 } from "react-native";
 
-export default function ParentDashboardScreen({ navigation }) {
+export default function ParentDashboardScreen({ navigation, route }) {
+
+    // Get login token from ParentLoginScreen
+    const token = route?.params?.token;
 
     const dashboardItems = [
         {
@@ -58,7 +61,9 @@ export default function ParentDashboardScreen({ navigation }) {
                 <TouchableOpacity
                     key={index}
                     style={styles.card}
-                    onPress={() => navigation.navigate(item.screen)}
+                    onPress={() =>
+                        navigation.navigate(item.screen, { token })
+                    }
                 >
                     <Text style={styles.cardTitle}>
                         {item.title}
@@ -69,8 +74,8 @@ export default function ParentDashboardScreen({ navigation }) {
                     </Text>
 
                     <Text style={styles.viewMore}>
-                        Open 
-                                            </Text>
+                        Open
+                    </Text>
                 </TouchableOpacity>
             ))}
 

@@ -1,3 +1,4 @@
+
 const express = require("express");
 const { randomUUID } = require("crypto");
 const Attendance = require("../models/Attendance");
@@ -31,7 +32,9 @@ const getLocalTimestamp = (date) => {
 router.post("/save", async (req, res) => {
     try {
         const { records } = req.body;
-        const attendanceDate = req.body.attendanceDate;
+
+        // Accept both date and attendanceDate
+        const attendanceDate = req.body.attendanceDate || req.body.date;
 
         if (!isValidDate(attendanceDate)) {
             return res.status(400).json({
@@ -68,7 +71,6 @@ router.post("/save", async (req, res) => {
 
         const markedAt = getLocalTimestamp(attendanceDate);
 
-        // Replace existing records for these children on this date
         const operations = validRecords.map(record => {
             const childId = String(record.childId);
 
@@ -99,6 +101,7 @@ router.post("/save", async (req, res) => {
         await Attendance.bulkWrite(operations);
 
         return res.status(201).json({
+            success: true,
             message: "Attendance saved successfully!",
             date: attendanceDate,
             records: validRecords.length
@@ -108,6 +111,7 @@ router.post("/save", async (req, res) => {
         console.error("Attendance save error:", error);
 
         return res.status(500).json({
+            success: false,
             message: "Failed to save attendance."
         });
     }
